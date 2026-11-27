@@ -1,0 +1,98 @@
+"""Сквозной прогон интерфейса (demo-режим): проходит все 11 этапов клавишами, как пользователь."""
+import os
+import sys
+import time
+import types
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+os.environ["ASTER_LOG"] = "/tmp/aster-test-ui.log"
+import aster_installer as ai  # noqa: E402
+
+
+class Flow(unittest.TestCase):
+    def drive(self, windows=True, cols=100, rows=40):
+        app = ai.App(types.SimpleNamespace(windows=windows), "demo")
+        self.t0 = time.perf_counter()
+        self.app, self.cols, self.rows = app, cols, rows
+        self.seen = []
+        return app
+
+    def frame(self):
+        g = self.app.render(self.cols, self.rows, time.perf_counter() - self.t0)
+        d = g.diff(None)
+        assert "38;2" in d or ai.TTY
+        return g.plain()
+
+    def key(self, *ks):
+        for k in ks:
+            self.frame()
+            self.app.key(k)
+
+    def typ(self, s):
+        for ch in s:
+            self.key("space" if ch == " " else ch)
+
+    def wait_for(self, text, timeout=15):
+        end = time.time() + timeout
+        while time.time() < end:
+            if text in self.frame():
+                return
+            time.sleep(0.05)
+        self.fail("не дождались %r на экране:\n%s" % (text, self.frame()))
+
+    def run_flow(self, windows):
+        self.drive(windows)
+        self.wait_for("Добро пожаловать")
+        self.key("enter")
+        self.typ("secret12"); self.key("enter"); self.typ("secret12"); self.key("enter")
+        self.typ("alice"); self.key("enter")
+        self.typ("pass1234"); self.key("enter"); self.typ("pass1234"); self.key("enter")
+        self.key("enter")                         # «Нет» — второго пользователя нет
+        self.wait_for("режим разметки")
+        self.key("enter")                         # автоматически
+        if windows:
+            self.wait_for("Найден Windows")
+            self.key("enter")                     # Да, dualboot
+        self.wait_for("Выберите загрузчик")
+        self.key("enter")
+        self.wait_for("Вот что получится")
+        self.key("enter")                         # Продолжить (кнопка по умолчанию)
+        self.wait_for("Применить эту разметку")
+        self.key("right", "enter")                # c1: да (sel 0 -> toggle -> 1)
+        self.wait_for("Точно?")
+        self.key("right", "enter")
+        self.wait_for("yes")
+        self.typ("yes"); self.key("enter")
+        self.key("enter")                         # Hyprland
+        self.wait_for("теперь задайте внешний вид")
+        self.key("enter")                         # шелл
+        self.wait_for("Поиск")
+        self.key("down", "space", "enter")        # + ещё одна программа
+        self.wait_for("Какой установить")
+        self.key("enter")                         # yay
+        self.wait_for("Мы полностью готовы")
+        self.key("right", "enter")                # Начать
+        self.wait_for("Aster установлен", timeout=60)
+        return self.frame()
+
+    def test_full_flow_with_windows(self):
+        out = self.run_flow(True)
+        self.assertIn("Windows", out)
+        d = self.app.data
+        self.assertEqual(d["plan"].mode, "free")
+        self.assertEqual(d["users"], ["alice"])
+        self.assertEqual(self.app.secrets["alice"], "pass1234")
+        self.assertTrue(all(s == "ok" for s in self.app.workers["post"].status))
+
+    def test_full_flow_no_windows(self):
+        self.run_flow(False)
+        self.assertEqual(self.app.data["plan"].mode, "wipe")
+
+    def test_small_terminal(self):
+        self.drive(True, 80, 24)
+        self.wait_for("Добро пожаловать")
+
+
+if __name__ == "__main__":
+    unittest.main()
