@@ -27,11 +27,11 @@ T_OPEN = 2.0    # веки открываются
 T_SACC = 3.9    # резкий взгляд вверх
 T_CLOSE = 5.0   # глаз закрывается
 T_BLOOM = 6.0   # цветок раскрывается
-T_FOLD = 12.0   # цветок сворачивается
-T_TEXT = 14.4   # буквы
-LETTER_DT = 0.2
+T_SHIFT = 8.4   # цветок чуть сдвигается влево, освобождая место справа
+T_TEXT = 9.4    # справа по буквам появляется «ASTER LINUX»
+LETTER_DT = 0.12
 N_LETTERS = 10
-T_END = T_TEXT + N_LETTERS * LETTER_DT + 0.4 + 0.4 + 3.6
+T_END = T_TEXT + N_LETTERS * LETTER_DT + 1.0
 
 
 # ── утилиты ──────────────────────────────────────────────────────────
@@ -93,7 +93,7 @@ def glyph(v, x, y, t):
 
 # ── холст ────────────────────────────────────────────────────────────
 class Canvas:
-    def __init__(self, W, H):
+    def __init__(self, W, H, probe=False):
         self.W, self.H = W, H
         S = min(H, W / 1.2)  # нормировка: клетка = 1/S по x и 2/S по y
         self.rowh = 2 / S
@@ -101,8 +101,8 @@ class Canvas:
         self.ys = [(y + 0.5 - H / 2) * 2 / S for y in range(H)]
         self.R = [[math.hypot(xx, yy) for xx in self.xs] for yy in self.ys]
         self.A = [[math.atan2(yy, xx) for xx in self.xs] for yy in self.ys]
-        self.letters = build_text(W, H, "aster shell")
         self.clear()
+        self.shift, self.vt = (0, []) if (probe or W < 40) else build_vtext(W, H)
 
     def clear(self):
         self.ch = [[" "] * self.W for _ in range(self.H)]
@@ -269,34 +269,51 @@ FONT = {
 }
 
 
-def build_text(W, H, text):
-    """список букв, каждая — список пикселей (x, y)"""
-    big = W >= 66
+VTEXT = "ASTERLINUX"
 
-    def layout(x0, y0):
-        out, cur = [], x0
-        for chx in text:
-            if chx == " ":
-                cur += 3 if big else 2
-                continue
-            if big:
-                px = [(cur + cx, y0 + ry) for ry, row in enumerate(FONT[chx])
-                      for cx, c in enumerate(row) if c == "#"]
-                cur += 6
-            else:
-                px = [(cur, y0)]
-                cur += 2
-            out.append(px)
-        return out, cur - (1 if big else 2)
 
-    _, total = layout(0, 0)
-    return layout((W - total) // 2, (H - (7 if big else 1)) // 2)[0]
+def flower_span(W, H):
+    """крайние колонки полностью раскрытого цветка (с запасом на движение лепестков)"""
+    cv = Canvas(W, H, probe=True)
+    xs = []
+    for t in (9.0, 9.6, 10.2, 10.8):
+        cv.clear()
+        draw_flower(cv, t, 1.0, 1.0)
+        xs += [x for row in cv.ch for x, c in enumerate(row) if c != " "]
+    return (min(xs), max(xs)) if xs else (0, W - 1)
+
+
+def build_vtext(W, H):
+    """(сдвиг цветка влево, [(x, y, буква)]): «ASTER» и «LINUX» столбиком справа от цветка"""
+    lo, hi = flower_span(W, H)
+    gap = 5
+    group = (hi - lo + 1) + gap + 1
+    left = max(0, (W - group) // 2)
+    shift = lo - left
+    x = left + (hi - lo + 1) + gap
+    x = min(x, W - 2)
+    step = 2 if H >= 26 else 1
+    rows = [i * step for i in range(5)] + [4 * step + step * 2 + i * step for i in range(5)]
+    y0 = max(0, (H - (rows[-1] + 1)) // 2)
+    return shift, [(x, y0 + r, VTEXT[k]) for k, r in enumerate(rows)]
+
+
+def shift_rows(cv, dx):
+    if dx == 0:
+        return
+    for y in range(cv.H):
+        if dx > 0:
+            cv.ch[y] = cv.ch[y][dx:] + [" "] * dx
+            cv.co[y] = cv.co[y][dx:] + [None] * dx
+        else:
+            cv.ch[y] = [" "] * -dx + cv.ch[y][:dx]
+            cv.co[y] = [None] * -dx + cv.co[y][:dx]
 
 
 def draw_text(cv, t):
-    n = len(cv.letters)
+    n = len(cv.vt)
     done = T_TEXT + n * LETTER_DT + 0.4
-    for k, px in enumerate(cv.letters):
+    for k, (x, y, letter) in enumerate(cv.vt):
         tau = t - (T_TEXT + k * LETTER_DT)
         if tau < 0:
             continue
@@ -306,17 +323,16 @@ def draw_text(cv, t):
                 continue
             flash = tau < 0.15
         col = (255, 245, 250) if flash else mix((255, 95, 175), (255, 190, 225), k / max(1, n - 1))
-        ch = "@" if flash else "#"
-        tw = t - (done + 0.4)
-        if tw > 0:                                   # волна: буквы вспыхивают по очереди
-            pos = (tw % 2.4) / 0.1 - k
+        ch = "@" if flash else letter
+        tw = t - (done + 0.2)
+        if tw > 0:                                   # волна переливается сверху вниз, пока идёт подготовка
+            pos = (tw % 1.5) / 0.08 - k
             if 0 <= pos < 1.8:
-                col, ch = mix(col, (255, 255, 255), 0.85), "@"
-            elif 1.8 <= pos < 3:
-                col = mix(col, (255, 255, 255), 0.3)
-        for x, y in px:
-            cv.ch[y][x] = ch
-            cv.co[y][x] = col
+                col, ch = mix(col, (255, 255, 255), 0.85), letter
+            elif 1.8 <= pos < 3.5:
+                col = mix(col, (255, 255, 255), 0.35)
+        cv.ch[y][x] = ch
+        cv.co[y][x] = col
 
 
 # ── таймлайн ─────────────────────────────────────────────────────────
@@ -334,13 +350,11 @@ def render(cv, t):
         o = ease_io((t - T_OPEN) / 0.7) if t < T_CLOSE else 1 - ease_io((t - T_CLOSE) / 0.7)
         gx, gy, dil = gaze(t)
         draw_eye(cv, t, ew, o, gx, gy, dil)
-    if T_BLOOM - 0.4 <= t < T_TEXT:
-        if t < T_FOLD:
-            b = smooth((t - T_BLOOM) / 3.2)
-        else:
-            b = 1 - ease_io((t - T_FOLD) / 1.9)
-        core_a = smooth((t - (T_BLOOM - 0.4)) / 0.5) * (1 - smooth((t - 13.9) / 0.45))
+    if t >= T_BLOOM - 0.4:
+        b = smooth((t - T_BLOOM) / 3.2)
+        core_a = smooth((t - (T_BLOOM - 0.4)) / 0.5)
         draw_flower(cv, t, b, core_a)
+        shift_rows(cv, int(round(cv.shift * ease_io((t - T_SHIFT) / 1.0))))
     if t >= T_TEXT:
         draw_text(cv, t)
 

@@ -25,7 +25,7 @@ ARCHIVE = "https://codeload.github.com/%s/%s/tar.gz/refs/heads/%s" % (OWNER, REP
 SHA256 = ""                       # sha256 архива; пусто = не проверять (демо)
 CACHE = os.environ.get("ASTER_CACHE", "/tmp/aster")
 SRC = os.environ.get("ASTER_SRC")  # локальная папка вместо сети (для проверки)
-SPEED = float(os.environ.get("ASTER_SPEED", "1"))
+SPEED = float(os.environ.get("ASTER_SPEED", "1.6"))
 
 
 # ── состояние фоновой подготовки ─────────────────────────────────────
@@ -122,6 +122,20 @@ def prepare():
         prep.done = True
 
 
+def retry_menu(msg):
+    """Показать ошибку и спросить: повторить или выйти. True — повторить."""
+    print("\n\x1b[31m%s\x1b[0m" % msg)
+    while True:
+        try:
+            ans = input("[Enter] повторить попытку   [q] выйти: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return False
+        if ans in ("", "r", "к", "y", "д"):
+            return True
+        if ans in ("q", "й", "n", "н", "exit", "выход"):
+            return False
+
+
 def reattach_tty():
     """При `curl | python3` stdin — это пайп со скриптом; возвращаем клавиатуру."""
     if not sys.stdin.isatty():
@@ -141,11 +155,22 @@ def main():
     os.makedirs(CACHE, exist_ok=True)
     sys.path.insert(0, CACHE)
     print("шрифт: %s" % (font or "без изменений"))
-    try:
-        with open(os.path.join(CACHE, "aster_intro.py"), "wb") as f:
-            f.write(get_file("aster_intro.py"))
-    except Exception as e:                         # noqa: BLE001
-        sys.exit("Не удалось скачать анимацию (%s). Проверь сеть: ping archlinux.org" % e)
+    while True:
+        err = None
+        for attempt in range(3):                       # сеть при загрузке ISO бывает капризной
+            try:
+                with open(os.path.join(CACHE, "aster_intro.py"), "wb") as f:
+                    f.write(get_file("aster_intro.py"))
+                err = None
+                break
+            except Exception as e:                     # noqa: BLE001
+                err = e
+                time.sleep(1.5)
+        if err is None:
+            break
+        if not retry_menu("Не удалось скачать анимацию: %s\nПроверьте интернет (например: ping 1.1.1.1; "
+                          "ping google.com)." % err):
+            sys.exit(1)
 
     threading.Thread(target=prepare, daemon=True).start()
     import argparse
@@ -155,12 +180,18 @@ def main():
                          ready=lambda: prep.done, status=lambda: prep.line)
     except SystemExit as e:                        # терминал мал и т.п.
         print(e)
-    while not prep.done:                           # анимацию пропустили Ctrl+C — ждём подготовку
-        print("\r\x1b[2K  > " + prep.line, end="", flush=True)
-        time.sleep(0.2)
-    print("\r\x1b[2K", end="")
-    if prep.error:
-        sys.exit("Подготовка не удалась: " + prep.error)
+    while True:
+        while not prep.done:                           # анимацию пропустили Ctrl+C — ждём подготовку
+            print("\r\x1b[2K  > " + prep.line, end="", flush=True)
+            time.sleep(0.2)
+        print("\r\x1b[2K", end="")
+        if not prep.error:
+            break
+        if not retry_menu("Подготовка не удалась: %s" % prep.error):
+            sys.exit(1)
+        prep.error, prep.done = None, False
+        prep.say("подготовка…")
+        threading.Thread(target=prepare, daemon=True).start()
 
     sys.argv = ["aster_installer.py", "--no-intro"] + sys.argv[1:]
     import aster_installer

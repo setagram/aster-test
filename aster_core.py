@@ -695,9 +695,16 @@ def s_preflight(c):
                                 "Вернитесь и выберите GRUB (он хранит ядра на корневом разделе)."
                                 % (free // MiB, ESP_SD_MIN // MiB))
         c.sh("timedatectl", "set-ntp", "true", check=False)
-        r, _ = c.sh("curl", "-fsSI", "--max-time", "8", "https://archlinux.org", check=False)
-        if r != 0:
-            raise StepError("нет доступа к archlinux.org — проверьте интернет (iwctl для Wi-Fi)")
+        # archlinux.org бывает недоступен из отдельных сетей, хотя зеркала работают — достаточно любого узла
+        hosts = ["https://geo.mirror.pkgbuild.com", "https://archlinux.org", "https://github.com"]
+        for h in hosts:
+            r, _ = c.sh("curl", "-fsSI", "--max-time", "8", h, check=False)
+            if r == 0:
+                c.r.say("ok", "сеть работает (%s)" % h.split("//")[1])
+                break
+        else:
+            raise StepError("нет доступа в интернет (проверено: %s). Проверьте кабель/Wi-Fi (iwctl) и DNS."
+                            % ", ".join(x.split("//")[1] for x in hosts))
         try:
             t = open("/etc/pacman.conf").read()
             t2 = re.sub(r"(?m)^#?ParallelDownloads.*$", "ParallelDownloads = 10", t)

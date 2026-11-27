@@ -1136,9 +1136,16 @@ class Run(Screen):
 
     def enter(self, app, t):
         self.t_done = None
+        self.sel = 1
         self.w = app.start_worker(self.kind)
 
+    def can_retry(self):
+        # повторять безопасно только ошибку первого шага (проверки): диск ещё не тронут
+        return bool(self.w.error) and self.w.cur == 0
+
     def hints(self, app):
+        if self.can_retry():
+            return [("←/→", "выбор"), ("Enter", "подтвердить")]
         if self.w.error:
             return [("Enter", "выйти")]
         return [("Ctrl+C", "прервать (опасно)")]
@@ -1159,10 +1166,12 @@ class Run(Screen):
         draw_progress(g, r.cx, y + 2, r.cw, (done + (0 if w.finished else 0.4)) / n)
         if w.error:
             yy = y + 4
-            for l in wrap(w.error, r.cw)[:6]:
+            for l in wrap(w.error, r.cw)[:5]:
                 g.put(r.cx, yy, l, ERR)
                 yy += 1
             g.put(r.cx, yy + 1, "Журнал: %s" % core.LOG_PATH, DIM)
+            if self.can_retry():
+                draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 5, ["Выйти", "Повторить"], self.sel)
         else:
             room = r.ch - 8
             top = max(0, min(w.cur - room // 2, n - room))
@@ -1183,7 +1192,18 @@ class Run(Screen):
                 app.next()
 
     def key(self, app, k):
-        if k == "enter" and self.w.error:
+        if not self.w.error:
+            return
+        if self.can_retry():
+            if toggle_key(k):
+                self.sel = 1 - self.sel
+            elif k == "enter":
+                if self.sel == 1:
+                    self.t_done = None
+                    self.w = app.start_worker(self.kind)
+                else:
+                    app.quit("Установка прервалась. Журнал: %s" % core.LOG_PATH)
+        elif k == "enter":
             app.quit("Установка прервалась. Журнал: %s" % core.LOG_PATH)
 
 
@@ -1467,7 +1487,7 @@ def main():
         print("Настоящая установка работает только с загрузочной флешки/ISO.")
         time.sleep(1.8)
     if not opts.no_intro and mode == "demo":
-        intro.play(argparse.Namespace(loop=False, speed=1.0, fps=30))
+        intro.play(argparse.Namespace(loop=False, speed=1.6, fps=30))
     app = App(opts, mode)
     run_tui(app)
     if app.msg:

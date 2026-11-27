@@ -89,6 +89,39 @@ class Flow(unittest.TestCase):
         self.run_flow(False)
         self.assertEqual(self.app.data["plan"].mode, "wipe")
 
+    def test_retry_after_preflight_error(self):
+        """Ошибка первого шага (проверка сети) → кнопки «Выйти / Повторить»; повтор запускает шаги заново."""
+        import aster_core as core
+        calls = []
+        orig = core.s_preflight
+
+        def flaky(c):
+            calls.append(1)
+            if len(calls) == 1:
+                raise core.StepError("нет доступа в интернет")
+            return orig(c)
+        core.s_preflight = flaky
+        try:
+            self.drive(True)
+            self.wait_for("Добро пожаловать")
+            app = self.app
+            app.data.update(plan=core.plan_wipe(core.fake_disks(True)[0], "grub"), users=["alice"],
+                            comp="Hyprland", qs=True, shell="Без шелла", software=[], aur="yay")
+            app.secrets = {"root": "r", "alice": "a"}
+            app.idx = 8
+            app.screens[8].enter(app, 0.0)
+            self.wait_for("Повторить")
+            self.assertIn("Выйти", self.frame())
+            self.key("enter")                         # по умолчанию выбрано «Повторить»
+            end = time.time() + 30
+            while time.time() < end and self.app.idx == 8:
+                self.frame()
+                time.sleep(0.05)
+            self.assertGreaterEqual(len(calls), 2)
+            self.assertGreater(self.app.idx, 8)
+        finally:
+            core.s_preflight = orig
+
     def test_small_terminal(self):
         self.drive(True, 80, 24)
         self.wait_for("Добро пожаловать")
