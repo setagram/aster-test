@@ -1166,7 +1166,7 @@ class Run(Screen):
         draw_progress(g, r.cx, y + 2, r.cw, (done + (0 if w.finished else 0.4)) / n)
         if w.error:
             yy = y + 4
-            for l in wrap(w.error, r.cw)[:5]:
+            for l in wrap(w.error, r.cw)[:7]:
                 g.put(r.cx, yy, l, ERR)
                 yy += 1
             g.put(r.cx, yy + 1, "Журнал: %s" % core.LOG_PATH, DIM)

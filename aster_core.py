@@ -536,7 +536,7 @@ class Runner:
                 self.say("out", s)
         rc = p.wait()
         if rc != 0 and check:
-            raise StepError("%s завершилась с кодом %d: %s" % (cmd[0], rc, " | ".join(list(self.tail)[-3:])))
+            raise StepError("%s завершилась с кодом %d: %s" % (cmd[0], rc, " | ".join(list(self.tail)[-8:])))
         return rc, "\n".join(out)
 
     def _fake(self, cmd):
