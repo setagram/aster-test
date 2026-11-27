@@ -491,7 +491,23 @@ class Runner:
             self.log.flush()
         self.on_line(level, text)
 
-    def run(self, cmd, input=None, check=True, capture=False, ro=False, env=None):
+    retry_delay = 5
+
+    def run(self, cmd, input=None, check=True, capture=False, ro=False, env=None, retries=1):
+        """retries — сколько раз пробовать (для сетевых команд: pacstrap, pacman, flatpak)."""
+        for i in range(retries):
+            try:
+                return self._run_once(cmd, input, check, capture, ro, env)
+            except StepError as e:
+                if i == retries - 1 or getattr(e, "noretry", False):
+                    raise
+                self.say("warn", "попытка %d из %d не удалась — повторяю через %d с…" %
+                         (i + 1, retries, self.retry_delay))
+                if self.mode == "real":
+                    time.sleep(self.retry_delay)
+        return 1, ""
+
+    def _run_once(self, cmd, input, check, capture, ro, env):
         """Выполнить команду. input никогда не попадает в журнал (пароли!). ro=True — безопасная
         команда только для чтения: выполняется и в dry-режиме."""
         self.say("run", "$ " + " ".join(cmd))
@@ -505,7 +521,9 @@ class Runner:
         except FileNotFoundError:
             self.say("err", "команда не найдена: %s" % cmd[0])
             if check:
-                raise StepError("не найдена команда %s" % cmd[0])
+                e = StepError("не найдена команда %s" % cmd[0])
+                e.noretry = True
+                raise e
             return 127, ""
         if input is not None:
             try:
@@ -669,6 +687,13 @@ def problems(mode):
         res.append((True, "нужны права root (на live-ISO вы уже root)"))
     if not os.path.isdir("/sys/firmware/efi"):
         res.append((True, "система загружена не в режиме UEFI — в v1 поддерживается только UEFI"))
+    try:
+        with open("/proc/meminfo") as f:
+            kb = int(next(l for l in f if l.startswith("MemTotal")).split()[1])
+        if kb < 1500 * 1024:
+            res.append((False, "мало ОЗУ (%d MB): рекомендуется ≥ 2 GB, иначе установка может упасть" % (kb // 1024)))
+    except (OSError, StopIteration, ValueError):
+        pass
     miss = [t for t in TOOLS if not shutil.which(t)]
     if miss:
         res.append((True, "нет утилит: " + ", ".join(miss)))
@@ -707,7 +732,11 @@ def s_preflight(c):
                             % ", ".join(x.split("//")[1] for x in hosts))
         try:
             t = open("/etc/pacman.conf").read()
-            t2 = re.sub(r"(?m)^#?ParallelDownloads.*$", "ParallelDownloads = 10", t)
+            t2 = re.sub(r"(?m)^#?ParallelDownloads.*$", "ParallelDownloads = 5", t)
+            if "ParallelDownloads" not in t2:
+                t2 = t2.replace("[options]\n", "[options]\nParallelDownloads = 5\n", 1)
+            if not re.search(r"(?m)^DisableDownloadTimeout", t2):   # медленные зеркала не должны обрывать установку
+                t2 = t2.replace("[options]\n", "[options]\nDisableDownloadTimeout\n", 1)
             if t2 != t:
                 c.r.write("/etc/pacman.conf", t2)
         except OSError:
@@ -761,7 +790,7 @@ def s_mount(c):
 def s_pacstrap(c):
     pk = base_packages(c.cfg)
     c.r.say("run", "пакетов: %d" % len(pk))
-    c.sh("pacstrap", "-K", MNT, *pk)
+    c.sh("pacstrap", "-K", MNT, *pk, retries=3)
 
 
 def s_fstab(c):
@@ -836,6 +865,7 @@ TMP_SUDO = "/etc/sudoers.d/99-aster-tmp"
 
 
 def s_post_prepare(c):
+    c.chroot("sed", "-i", "0,/^\\[options\\]/s//[options]\\nDisableDownloadTimeout/", "/etc/pacman.conf", check=False)
     c.write(TMP_SUDO, "%s ALL=(ALL) NOPASSWD: ALL\n" % c.user, mode=0o440)
     if any(s.name == "Steam" for s in c.cfg.software):
         c.chroot("sed", "-i", r"/^#\[multilib\]/,/^#Include/ s/^#//", "/etc/pacman.conf")
@@ -866,13 +896,13 @@ def make_item_step(s):
     def fn(c):
         try:
             if s.src == "pacman":
-                c.chroot("pacman", "-S", "--noconfirm", "--needed", *s.pkg.split())
+                c.chroot("pacman", "-S", "--noconfirm", "--needed", *s.pkg.split(), retries=3)
             elif s.src == "aur":
                 c.as_user(c.cfg.aur_helper, "-S", "--noconfirm", "--needed", s.pkg)
             elif s.src == "flatpak":
-                c.chroot("flatpak", "install", "-y", "--noninteractive", "flathub", s.pkg)
+                c.chroot("flatpak", "install", "-y", "--noninteractive", "flathub", s.pkg, retries=2)
             elif s.src == "github":
-                c.sh("curl", "-fL", s.pkg, "-o", MNT + "/tmp/aster-dl.pkg.tar.zst")
+                c.sh("curl", "-fL", s.pkg, "-o", MNT + "/tmp/aster-dl.pkg.tar.zst", retries=3)
                 c.chroot("pacman", "-U", "--noconfirm", "/tmp/aster-dl.pkg.tar.zst")
             if s.name == "Docker":
                 c.chroot("systemctl", "enable", "docker")

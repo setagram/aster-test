@@ -162,6 +162,33 @@ class DryRun(unittest.TestCase):
         self.assertNotIn("00-keyboard.conf", log)
 
 
+class Retry(unittest.TestCase):
+    def test_retries_until_success(self):
+        flag = tempfile.mktemp()
+        r = core.Runner("real", log_path=os.devnull)
+        r.retry_delay = 0
+        cmd = ["sh", "-c", "if [ -f %s ]; then exit 0; else touch %s; exit 1; fi" % (flag, flag)]
+        try:
+            self.assertEqual(r.run(cmd, retries=3)[0], 0)
+        finally:
+            os.path.exists(flag) and os.unlink(flag)
+
+    def test_gives_up(self):
+        r = core.Runner("real", log_path=os.devnull)
+        r.retry_delay = 0
+        with self.assertRaises(core.StepError):
+            r.run(["false"], retries=2)
+
+    def test_missing_command_not_retried(self):
+        r = core.Runner("real", log_path=os.devnull)
+        r.retry_delay = 0
+        seen = []
+        r.on_line = lambda lvl, s: seen.append(lvl)
+        with self.assertRaises(core.StepError):
+            r.run(["definitely-not-a-command"], retries=3)
+        self.assertNotIn("warn", seen)
+
+
 class Parsing(unittest.TestCase):
     def test_package_list_unique(self):
         d = core.scan_disks(LSBLK, parted_for)[0]
