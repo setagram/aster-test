@@ -62,7 +62,7 @@ PanelWindow {
                 height: d.size
                 verticalAlignment: Text.AlignVCenter
                 text: Kbd.layout
-                color: Theme.onSurfaceVariant
+                color: Theme.fgDim
                 font.pixelSize: 13
                 font.bold: true
             }
@@ -74,14 +74,14 @@ PanelWindow {
                 rightPadding: 8
                 Text {
                     text: Qt.formatTime(clock.date, d.showSeconds ? "HH:mm:ss" : d.clockFormat)
-                    color: Theme.onSurface
+                    color: Theme.fg
                     font.pixelSize: 14
                     font.bold: true
                 }
                 Text {
                     visible: d.showDate
                     text: Qt.formatDate(clock.date, "dd.MM.yyyy")
-                    color: Theme.onSurfaceVariant
+                    color: Theme.fgDim
                     font.pixelSize: 11
                 }
             }

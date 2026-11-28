@@ -40,7 +40,7 @@ Rectangle {
                 anchors.centerIn: parent
                 visible: av.idx >= av.paths.length
                 text: Config.user.slice(0, 1).toUpperCase()
-                color: Theme.onPrimary
+                color: Theme.fgOnPrimary
                 font.pixelSize: 18
                 font.bold: true
             }
@@ -49,7 +49,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(40, root.width - 40 - 16 - 20 - btns.width)
             text: Config.user
-            color: Theme.onSurface
+            color: Theme.fg
             font.pixelSize: 14
             font.bold: true
             elide: Text.ElideRight

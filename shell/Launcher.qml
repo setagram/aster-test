@@ -80,9 +80,9 @@ Item {
         TextInput {
             id: input
             anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 48; rightMargin: 16 }
-            color: Theme.onSurface
+            color: Theme.fg
             selectionColor: Theme.primary
-            selectedTextColor: Theme.onPrimary
+            selectedTextColor: Theme.fgOnPrimary
             font.pixelSize: 16
             clip: true
             onTextChanged: root.query = text
@@ -98,7 +98,7 @@ Item {
             Text {
                 visible: input.text === ""
                 text: "Приложения, 2+2, >команда"
-                color: Theme.onSurfaceVariant
+                color: Theme.fgDim
                 font.pixelSize: 16
             }
         }
@@ -145,12 +145,12 @@ Item {
             }
             Column {
                 anchors { left: ico.right; leftMargin: 12; right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                Text { width: parent.width; text: row.modelData.label; color: Theme.onSurface; font.pixelSize: 14; elide: Text.ElideRight }
+                Text { width: parent.width; text: row.modelData.label; color: Theme.fg; font.pixelSize: 14; elide: Text.ElideRight }
                 Text {
                     visible: text !== ""
                     width: parent.width
                     text: row.modelData.kind === "calc" ? "Enter — скопировать результат" : (row.modelData.sub || "")
-                    color: Theme.onSurfaceVariant
+                    color: Theme.fgDim
                     font.pixelSize: 11
                     elide: Text.ElideRight
                 }

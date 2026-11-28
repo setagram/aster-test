@@ -25,7 +25,7 @@ Item {
         anchors.centerIn: parent
         text: "^"
         rotation: root.open ? 180 : 0
-        color: Theme.onSurfaceVariant
+        color: Theme.fgDim
         font.pixelSize: 16
         font.bold: true
         Behavior on rotation { NumberAnimation { duration: 180 } }

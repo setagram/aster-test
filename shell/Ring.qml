@@ -17,7 +17,7 @@ Item {
         layer.enabled: true
         layer.samples: 4
         ShapePath {
-            strokeColor: Qt.alpha(Theme.onSurface, 0.12)
+            strokeColor: Qt.alpha(Theme.fg, 0.12)
             strokeWidth: 5
             fillColor: "transparent"
             capStyle: ShapePath.RoundCap
@@ -33,7 +33,7 @@ Item {
     }
     Column {
         anchors.centerIn: parent
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Math.round(r.value * 100); color: Theme.onSurface; font.pixelSize: 13; font.bold: true }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: r.label; color: Theme.onSurfaceVariant; font.pixelSize: 9 }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: Math.round(r.value * 100); color: Theme.fg; font.pixelSize: 13; font.bold: true }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: r.label; color: Theme.fgDim; font.pixelSize: 9 }
     }
 }

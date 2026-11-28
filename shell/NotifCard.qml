@@ -28,13 +28,13 @@ Rectangle {
             id: col
             width: parent.width - 42
             spacing: 2
-            Text { width: parent.width; text: card.n.appName; color: Theme.onSurfaceVariant; font.pixelSize: 10; elide: Text.ElideRight }
-            Text { width: parent.width; text: card.n.summary; color: Theme.onSurface; font.pixelSize: 13; font.bold: true; elide: Text.ElideRight }
+            Text { width: parent.width; text: card.n.appName; color: Theme.fgDim; font.pixelSize: 10; elide: Text.ElideRight }
+            Text { width: parent.width; text: card.n.summary; color: Theme.fg; font.pixelSize: 13; font.bold: true; elide: Text.ElideRight }
             Text {
                 visible: card.n.body !== ""
                 width: parent.width
                 text: card.n.body
-                color: Theme.onSurfaceVariant
+                color: Theme.fgDim
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
                 maximumLineCount: 3

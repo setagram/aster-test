@@ -6,7 +6,7 @@ Rectangle {
     property string text
     property string armedText: ""   // если задан — нужен второй клик для подтверждения
     property bool armed: false
-    property color fg: Theme.onSurface
+    property color fg: Theme.fg
     signal clicked()
 
     implicitWidth: label.implicitWidth + 20
@@ -21,7 +21,7 @@ Rectangle {
         id: label
         anchors.centerIn: parent
         text: b.armed ? b.armedText : b.text
-        color: b.armed ? Theme.onError : b.fg
+        color: b.armed ? Theme.fgOnError : b.fg
         font.pixelSize: 12
     }
     Timer { id: t; interval: 3000; onTriggered: b.armed = false }

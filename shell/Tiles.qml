@@ -16,7 +16,7 @@ Item {
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: "aster"
-            color: Theme.onSurface
+            color: Theme.fg
             font.pixelSize: 20
             font.bold: true
         }
@@ -51,7 +51,7 @@ Item {
             Column {
                 anchors.centerIn: parent
                 Text { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatTime(sc.date, "HH:mm"); color: Theme.primary; font.pixelSize: 26; font.bold: true }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDate(sc.date, "ddd, d MMMM"); color: Theme.onSurfaceVariant; font.pixelSize: 11 }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: Qt.formatDate(sc.date, "ddd, d MMMM"); color: Theme.fgDim; font.pixelSize: 11 }
             }
         }
     }
@@ -66,7 +66,7 @@ Item {
                 anchors.centerIn: parent
                 spacing: 14
                 Ring { size: 54; value: Sys.cpu; label: "CPU" }
-                Ring { size: 54; value: Sys.ram; label: "RAM"; color: Theme.onSurfaceVariant }
+                Ring { size: 54; value: Sys.ram; label: "RAM"; color: Theme.fgDim }
             }
         }
     }

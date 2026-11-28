@@ -21,7 +21,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 16
                 text: "Поиск приложений, команд, расчётов…"
-                color: Theme.onSurfaceVariant
+                color: Theme.fgDim
                 font.pixelSize: 13
             }
             MouseArea {
@@ -39,7 +39,7 @@ Item {
             color: gm.containsMouse ? Qt.alpha(Theme.primary, 0.12) : Theme.surfaceContainer
             border.width: 1
             border.color: Theme.outlineVariant
-            Text { anchors.centerIn: parent; text: "⚙"; color: Theme.onSurface; font.pixelSize: 18 }
+            Text { anchors.centerIn: parent; text: "⚙"; color: Theme.fg; font.pixelSize: 18 }
             MouseArea {
                 id: gm
                 anchors.fill: parent
@@ -59,7 +59,7 @@ Item {
             width: parent.width - clr.width
             anchors.verticalCenter: parent.verticalCenter
             text: "Уведомления"
-            color: Theme.onSurface
+            color: Theme.fg
             font.pixelSize: 14
             font.bold: true
         }
@@ -85,7 +85,7 @@ Item {
             visible: list.count === 0
             anchors.centerIn: parent
             text: "Нет уведомлений"
-            color: Theme.onSurfaceVariant
+            color: Theme.fgDim
             font.pixelSize: 13
         }
     }

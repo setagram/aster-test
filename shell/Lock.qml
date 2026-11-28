@@ -74,7 +74,7 @@ Scope {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.topMargin: 24
                     text: "TEST MODE — разблокируется через " + root.left + " с"
-                    color: Theme.onError
+                    color: Theme.fgOnError
                     font.pixelSize: 14
                     font.bold: true
                     padding: 8
@@ -88,14 +88,14 @@ Scope {
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: Qt.formatTime(clk.date, "HH:mm")
-                        color: Theme.onSurface
+                        color: Theme.fg
                         font.pixelSize: 72
                         font.bold: true
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: Config.user
-                        color: Theme.onSurfaceVariant
+                        color: Theme.fgDim
                         font.pixelSize: 16
                     }
                     Rectangle {
@@ -116,7 +116,7 @@ Scope {
                             verticalAlignment: TextInput.AlignVCenter
                             echoMode: TextInput.Password
                             passwordCharacter: "•"
-                            color: Theme.onSurface
+                            color: Theme.fg
                             font.pixelSize: 16
                             focus: true
                             enabled: !root.busy
@@ -128,7 +128,7 @@ Scope {
                             Text {
                                 visible: input.text === ""
                                 text: "Пароль"
-                                color: Theme.onSurfaceVariant
+                                color: Theme.fgDim
                                 font.pixelSize: 16
                             }
                             Connections {
