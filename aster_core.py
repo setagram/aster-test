@@ -5,6 +5,7 @@
   dry   — команды только печатаются в лог, но диски читаются по-настоящему;
   demo  — всё поддельное, ничего не читается и не пишется.
 """
+import getpass
 import json
 import os
 import re
@@ -592,6 +593,7 @@ class Config:
     tz: str = "UTC"
     hostname: str = "archlinux"
     lang: str = "ru_RU.UTF-8"
+    system: bool = False         # режим «из установленной системы»: без диска/пользователей/загрузчика
 
 
 @dataclass
@@ -601,6 +603,11 @@ class Step:
     fatal: bool = True
 
 
+def real_user():
+    """Пользователь, для которого ставим (при запуске через sudo — тот, кто вызвал sudo)."""
+    return os.environ.get("SUDO_USER") or getpass.getuser()
+
+
 class Ctx:
     def __init__(self, runner, cfg):
         self.r, self.cfg = runner, cfg
@@ -608,20 +615,37 @@ class Ctx:
         self.uuid = ""
 
     @property
+    def system(self):
+        return self.cfg.system
+
+    @property
     def user(self):
-        return self.cfg.users[0][0]
+        return real_user() if self.system else self.cfg.users[0][0]
+
+    @property
+    def home(self):
+        return "/home/" + self.user if self.user != "root" else "/root"
+
+    def path(self, p):
+        """Путь в целевой системе: при установке с нуля — внутри /mnt, в режиме «из системы» — как есть."""
+        return p if self.system else MNT + p
 
     def sh(self, *cmd, **kw):
         return self.r.run(list(cmd), **kw)
 
     def chroot(self, *cmd, **kw):
+        """Команда от root в целевой системе (в режиме «из системы» — на хосте)."""
+        if self.system:
+            return self.r.run(list(cmd), **kw)
         return self.r.run(["arch-chroot", MNT] + list(cmd), **kw)
 
     def as_user(self, *cmd, **kw):
+        if self.system and not (hasattr(os, "geteuid") and os.geteuid() == 0):
+            return self.r.run(list(cmd), **kw)
         return self.chroot("sudo", "-u", self.user, "-H", *cmd, **kw)
 
     def write(self, path, text, **kw):
-        self.r.write(MNT + path, text, **kw)
+        self.r.write(self.path(path), text, **kw)
 
 
 def cpu_ucode():
@@ -678,11 +702,17 @@ TOOLS = ["lsblk", "sgdisk", "parted", "partprobe", "mkfs.fat", "mkfs.ext4", "mou
          "genfstab", "arch-chroot", "blkid", "wipefs", "udevadm"]
 
 
-def problems(mode):
+def problems(mode, system=False):
     """Список (блокирует?, текст) — что мешает реальной установке."""
     if mode != "real":
         return []
     res = []
+    if system:
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            res.append((True, "нужны права root: запустите через sudo"))
+        if not shutil.which("pacman"):
+            res.append((True, "не найден pacman: режим «из системы» работает только на Arch Linux"))
+        return res
     if hasattr(os, "geteuid") and os.geteuid() != 0:
         res.append((True, "нужны права root (на live-ISO вы уже root)"))
     if not os.path.isdir("/sys/firmware/efi"):
@@ -902,7 +932,7 @@ def make_item_step(s):
             elif s.src == "flatpak":
                 c.chroot("flatpak", "install", "-y", "--noninteractive", "flathub", s.pkg, retries=2)
             elif s.src == "github":
-                c.sh("curl", "-fL", s.pkg, "-o", MNT + "/tmp/aster-dl.pkg.tar.zst", retries=3)
+                c.sh("curl", "-fL", s.pkg, "-o", c.path("/tmp/aster-dl.pkg.tar.zst"), retries=3)
                 c.chroot("pacman", "-U", "--noconfirm", "/tmp/aster-dl.pkg.tar.zst")
             if s.name == "Docker":
                 c.chroot("systemctl", "enable", "docker")
@@ -921,19 +951,92 @@ def s_comp_aur(c):
         raise
 
 
+
+# ── шаги режима «из системы» ────────────────────────────────────────
+ASTER_REPO = "https://github.com/setagram/aster-test"
+
+
+def s_sys_prepare(c):
+    """Временный sudo без пароля (для AUR-помощника и flatpak), multilib для Steam, базовые утилиты."""
+    c.write(TMP_SUDO, "%s ALL=(ALL) NOPASSWD: ALL\n" % c.user, mode=0o440)
+    names = {s.name for s in c.cfg.software}
+    need_aur = bool(c.cfg.comp.aur) or any(s.src == "aur" for s in c.cfg.software)
+    base = []
+    if need_aur:
+        base += ["base-devel", "git"]
+    if c.cfg.shell.startswith("Aster"):
+        base += ["git"]
+    if any(s.src == "flatpak" for s in c.cfg.software):
+        base += ["flatpak"]
+    if "Steam" in names:
+        try:
+            with open("/etc/pacman.conf", encoding="utf-8") as f:
+                has = re.search(r"^\[multilib\]", f.read(), re.M) is not None
+        except OSError:
+            has = False
+        if not has:
+            c.r.say("warn", "включаю multilib в /etc/pacman.conf (нужен для Steam)")
+            c.chroot("sed", "-i", r"/^#\[multilib\]/,/^#Include/ s/^#//", "/etc/pacman.conf")
+    if base:
+        c.chroot("pacman", "-Syu", "--noconfirm", "--needed", *sorted(set(base)), retries=3)
+    if any(s.src == "flatpak" for s in c.cfg.software):
+        c.chroot("flatpak", "remote-add", "--if-not-exists", "flathub",
+                 "https://dl.flathub.org/repo/flathub.flatpakrepo", check=False)
+
+
+def s_sys_comp(c):
+    """Пакеты композитора/рабочего стола. -Syu, чтобы не получить частичное обновление."""
+    try:
+        c.chroot("pacman", "-Syu", "--noconfirm", "--needed", *c.cfg.comp.pkgs, retries=3)
+    except StepError:
+        c.failed.append((c.cfg.comp.name, "sudo pacman -Syu --needed " + " ".join(c.cfg.comp.pkgs)))
+        raise
+
+
+def s_sys_aur_helper(c):
+    if shutil.which(c.cfg.aur_helper):
+        c.r.say("ok", "%s уже установлен" % c.cfg.aur_helper)
+        return
+    s_aur_helper(c)
+
+
+def s_aster_shell(c):
+    try:
+        c.chroot("pacman", "-S", "--noconfirm", "--needed", "quickshell", "wl-clipboard", "git", retries=3)
+        c.chroot("pacman", "-S", "--noconfirm", "--needed", "matugen", check=False)   # тема из обоев: необязательно
+        dest = c.home + "/.local/share/aster"
+        c.as_user("bash", "-c",
+                  "set -e; if [ -d %(d)s/.git ]; then git -C %(d)s pull --ff-only; "
+                  "else mkdir -p $(dirname %(d)s) && git clone --depth 1 %(r)s %(d)s; fi; "
+                  "bash %(d)s/shell/install.sh --link" % {"d": dest, "r": ASTER_REPO})
+        if c.cfg.comp.name == "Hyprland":
+            c.as_user("bash", "-c",
+                      'set -e; d="$HOME/.config/hypr"; mkdir -p "$d"; '
+                      'cp "$HOME/.local/share/aster/shell/hypr/aster.lua" "$d/aster.lua"; '
+                      'if [ -f "$d/hyprland.lua" ] && ! grep -q \'require("aster")\' "$d/hyprland.lua"; then '
+                      'cp "$d/hyprland.lua" "$d/hyprland.lua.aster-bak"; printf \'\\nrequire("aster")\\n\' >> "$d/hyprland.lua"; fi')
+            c.r.say("ok", "aster.lua положен в ~/.config/hypr (если был hyprland.lua — подключён, копия .aster-bak)")
+    except StepError:
+        c.failed.append(("Aster Shell", "bash ~/.local/share/aster/shell/install.sh --link"))
+        raise
+
+
 def s_shell_stub(c):
     c.r.say("warn", "шелл «%s»: автоматическая установка появится в следующей версии (заглушка)" % c.cfg.shell)
 
 
 def s_finish(c):
-    c.sh("rm", "-f", MNT + TMP_SUDO, check=False)
+    c.sh("rm", "-f", c.path(TMP_SUDO), check=False)
     if c.failed:
         lines = ["#!/bin/bash", "# Эти программы не поставились при установке. Запустите: bash ~/aster-retry.sh", ""]
         lines += ["# %s\n%s\n" % f for f in c.failed]
-        path = "/home/%s/aster-retry.sh" % c.user
-        c.r.write(MNT + path, "\n".join(lines))
+        path = "%s/aster-retry.sh" % c.home
+        c.r.write(c.path(path), "\n".join(lines))
         c.chroot("chown", "%s:%s" % (c.user, c.user), path, check=False)
         c.r.say("warn", "не поставилось: %s — команды в ~/aster-retry.sh" % ", ".join(f[0] for f in c.failed))
+    if c.system:
+        c.r.say("ok", "готово")
+        return
     if c.r.mode == "real" and os.path.exists(LOG_PATH):
         try:
             shutil.copy(LOG_PATH, MNT + "/var/log/aster-install.log")
@@ -944,8 +1047,28 @@ def s_finish(c):
     c.r.say("ok", "система размонтирована, можно перезагружаться")
 
 
+def build_system_steps(cfg):
+    """Режим «из системы»: только пакеты и шелл, диск/пользователи/загрузчик не трогаем."""
+    post = [Step("Подготовка (sudo, flatpak, multilib)", s_sys_prepare)]
+    if cfg.comp.pkgs:
+        post.append(Step("Окружение: %s" % cfg.comp.name, s_sys_comp, fatal=False))
+    if cfg.comp.aur or any(s.src == "aur" for s in cfg.software):
+        post.append(Step("AUR-помощник: %s" % cfg.aur_helper, s_sys_aur_helper, fatal=False))
+    if cfg.comp.aur:
+        post.append(Step("Окружение: %s (AUR)" % cfg.comp.name, s_comp_aur, fatal=False))
+    if cfg.shell and cfg.shell != "Без шелла" and cfg.comp.qs:
+        fn = s_aster_shell if cfg.shell.startswith("Aster") else s_shell_stub
+        post.append(Step("Шелл: %s" % cfg.shell, fn, fatal=False))
+    for s in cfg.software:
+        post.append(Step("Программа: %s" % s.name, make_item_step(s), fatal=False))
+    post.append(Step("Завершение", s_finish, fatal=False))
+    return [], post
+
+
 def build_steps(cfg):
     """(base_steps, post_steps)"""
+    if cfg.system:
+        return build_system_steps(cfg)
     p = cfg.plan
     base = [
         Step("Проверка системы", s_preflight),

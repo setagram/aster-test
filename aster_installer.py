@@ -4,7 +4,9 @@
 Режимы (выбираются сами, безопасно по умолчанию):
   real  — настоящая установка: только на live-ISO Arch, от root, UEFI;
   dry   — --dry-run: интерфейс и чтение дисков настоящие, команды только печатаются в лог;
-  demo  — --demo (или запуск не с live-ISO): всё выдуманное, система не затрагивается.
+  demo  — --demo: всё выдуманное, система не затрагивается.
+  system — запуск на обычной (не live) системе или с --system: ставит композитор/шелл/софт через sudo,
+           диск, пользователей и загрузчик не трогает (с --dry-run — только печатает команды).
 
   python3 aster_installer.py --demo        посмотреть интерфейс
   python3 aster_installer.py --dry-run     прогнать сценарий на своих дисках, ничего не меняя
@@ -273,11 +275,11 @@ def draw_legend(g, x, y, parts, limit=6):
 
 # ── система: диски, режим, часовой пояс ──────────────────────────────
 class Sys:
-    def __init__(self, mode, windows=True):
-        self.mode, self.windows = mode, windows
+    def __init__(self, mode, windows=True, system=False):
+        self.mode, self.windows, self.system = mode, windows, system
         self.disks, self.ready, self.error, self.tz = [], False, "", "UTC"
-        self.problems = core.problems(mode)
-        if mode == "dry" and hasattr(os, "geteuid") and os.geteuid() != 0:
+        self.problems = core.problems(mode, system)
+        if mode == "dry" and not system and hasattr(os, "geteuid") and os.geteuid() != 0:
             self.problems.append((False, "нет прав root: свободное место на дисках определить нельзя (dry-run)"))
         threading.Thread(target=self._scan, daemon=True).start()
 
@@ -287,6 +289,8 @@ class Sys:
                 time.sleep(0.2)
                 self.disks = core.fake_disks(self.windows)
                 self.tz = "Europe/Moscow"
+            elif self.system:
+                self.tz = "—"
             else:
                 self.rescan()
                 self.tz = core.detect_tz()
@@ -336,10 +340,14 @@ class Welcome(Screen):
 
     def draw(self, g, r, t, app):
         y = r.cy
-        g.put(r.cx, y, "Добро пожаловать в установщик Aster", ACCENT, bold=True)
+        g.put(r.cx, y, "Добро пожаловать в установщик Aster" + (" (режим «из системы»)" if app.sys.system else ""), ACCENT, bold=True)
         y += 2
-        for l in wrap("В этом установщике вы можете комфортно установить Archlinux, безопасно разметить диск "
-                      "для dualboot и установить нужные программы прямо отсюда.", r.cw):
+        intro_txt = ("Вы запустили установщик в уже работающей системе: здесь можно поставить композитор или "
+                     "рабочий стол (в том числе Aster Shell) и нужные программы. Диски, пользователи и загрузчик "
+                     "не затрагиваются." if app.sys.system else
+                     "В этом установщике вы можете комфортно установить Archlinux, безопасно разметить диск "
+                     "для dualboot и установить нужные программы прямо отсюда.")
+        for l in wrap(intro_txt, r.cw):
             g.put(r.cx, y, l)
             y += 1
         y += 1
@@ -374,6 +382,9 @@ class Welcome(Screen):
 
 class Users(Screen):
     title = "Пользователи"
+
+    def skip(self, app):
+        return app.sys.system
     ORDER = ["rootpw", "rootpw2", "nick", "pw", "pw2", "more", "nick2", "pw_b", "pw_b2"]
     MASKED = {"rootpw", "rootpw2", "pw", "pw2", "pw_b", "pw_b2"}
     PREV = {"rootpw2": "rootpw", "pw2": "pw", "pw_b2": "pw_b"}
@@ -509,6 +520,9 @@ class Users(Screen):
 
 
 class Disks(Screen):
+    def skip(self, app):
+        return app.sys.system
+
     title = "Разметка дисков"
     BACK = {"scan": None, "nodisk": None, "disk": None, "mode": "disk", "dual": "mode", "nofree": "mode",
             "nodual": "mode", "manual": "mode", "pick_root": "manual", "pick_esp": "pick_root",
@@ -1097,17 +1111,19 @@ class Summary(Screen):
     def draw(self, g, r, t, app):
         d = app.data
         y = r.cy
-        g.put(r.cx, y, "Мы полностью готовы к установке! Небольшой итог:", ACCENT, bold=True)
+        g.put(r.cx, y, "Всё готово! Небольшой итог:" if app.sys.system else "Мы полностью готовы к установке! Небольшой итог:", ACCENT, bold=True)
         y += 2
         sw = d.get("software", [])
-        rows = [
+        rows = [] if app.sys.system else [
             ("Разметка дисков", d.get("disk", "—")),
             ("Загрузчик", d.get("boot", "—")),
             ("Пользователи", ", ".join(["root"] + d.get("users", []))),
+        ]
+        rows += [
             ("Рабочий стол", d.get("comp", "—") + ("" if d.get("qs") else " (со своим интерфейсом)")),
             ("Шелл", d.get("shell", "—") if d.get("qs") else "не нужен"),
             ("AUR-помощник", d.get("aur", "—")),
-            ("Часовой пояс", app.sys.tz),
+            ("Часовой пояс", app.sys.tz) if not app.sys.system else ("Пользователь", core.real_user()),
             ("Софт", "%d шт.: %s" % (len(sw), ", ".join(sw[:4]) + (" …" if len(sw) > 4 else ""))),
         ]
         for k, v in rows:
@@ -1116,7 +1132,7 @@ class Summary(Screen):
                 if y < r.cy + r.ch - 2:
                     g.put(r.cx + len(k) + 4, y, l, TEXT)
                     y += 1
-        draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1, ["Отменить установку", "Начать"], self.sel)
+        draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1, ["Отмена", "Начать"], self.sel)
 
     def key(self, app, k):
         if toggle_key(k):
@@ -1211,6 +1227,9 @@ class Install(Run):
     title = "Установка"
     kind = "base"
 
+    def skip(self, app):
+        return app.sys.system
+
 
 class PostInstall(Run):
     title = "Настройка системы"
@@ -1229,14 +1248,21 @@ class Finish(Screen):
     def draw(self, g, r, t, app):
         d = app.data
         y = r.cy
-        g.put(r.cx, y, "Aster установлен!", ACCENT, bold=True)
+        g.put(r.cx, y, "Готово!" if app.sys.system else "Aster установлен!", ACCENT, bold=True)
         y += 2
-        for l in wrap("Извлеките установочный носитель и перезагрузитесь, чтобы войти в новую систему. "
-                      "Вход — с пользователем %s." % (d.get("users") or ["—"])[0], r.cw):
+        if app.sys.system:
+            comp = next((c for c in core.COMPOSITORS if c.name == d.get("comp")), None)
+            txt = ("Пакеты установлены. Менеджер входа я не включал — чтобы запускать рабочий стол при загрузке: "
+                   "sudo systemctl enable %s. Либо запустите композитор из TTY командой, например, Hyprland." %
+                   (comp.dm if comp and comp.dm else "ваш_менеджер_входа"))
+        else:
+            txt = ("Извлеките установочный носитель и перезагрузитесь, чтобы войти в новую систему. "
+                   "Вход — с пользователем %s." % (d.get("users") or ["—"])[0])
+        for l in wrap(txt, r.cw):
             g.put(r.cx, y, l)
             y += 1
         y += 1
-        if d.get("dual"):
+        if d.get("dual") and not app.sys.system:
             g.put(r.cx, y, "• В меню загрузки появятся Arch Linux и Windows.", OK)
             y += 1
         g.put(r.cx, y, "• Рабочий стол: %s" % d.get("comp", "—"), TEXT)
@@ -1247,8 +1273,9 @@ class Finish(Screen):
                 g.put(r.cx, y, l, WARN)
                 y += 1
         if app.sys.mode != "demo":
-            g.put(r.cx, y, "Журнал установки: /var/log/aster-install.log", DIM)
-        draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1, ["Остаться в live-системе", "Перезагрузить"], self.sel)
+            g.put(r.cx, y, "Журнал: %s" % (core.LOG_PATH if app.sys.system else "/var/log/aster-install.log"), DIM)
+        draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1,
+                     ["Выйти", "Перезагрузить"] if app.sys.system else ["Остаться в live-системе", "Перезагрузить"], self.sel)
 
     def key(self, app, k):
         if toggle_key(k):
@@ -1258,7 +1285,7 @@ class Finish(Screen):
                 app.reboot = app.sys.mode == "real"
                 app.quit("" if app.reboot else "(%s) Здесь система бы перезагрузилась." % app.sys.mode)
             else:
-                app.quit("Вы остались в live-системе.")
+                app.quit("Готово." if app.sys.system else "Вы остались в live-системе.")
 
 
 # ── приложение ───────────────────────────────────────────────────────
@@ -1269,7 +1296,7 @@ class App:
     def __init__(self, opts, mode="demo"):
         self.opts = opts
         self.data, self.secrets = {}, {}
-        self.sys = Sys(mode, getattr(opts, "windows", True))
+        self.sys = Sys(mode, getattr(opts, "windows", True), getattr(opts, "system", False))
         self.screens = [Welcome(), Users(), Disks(), Compositor(), ShellPick(), Software(), AurHelper(),
                         Summary(), Install(), PostInstall(), Finish()]
         self.idx, self.done, self.msg, self.t = 0, False, "", 0.0
@@ -1314,10 +1341,14 @@ class App:
     def build(self):
         d = self.data
         comp = next(c for c in core.COMPOSITORS if c.name == d["comp"])
-        users = [(n, self.secrets[n]) for n in d["users"]]
-        self.cfg = core.Config(d["plan"], users, self.secrets["root"], comp, d.get("shell", ""),
-                               [s for s in core.SOFTWARE if s.name in d.get("software", [])],
-                               d.get("aur", "yay"), self.sys.tz)
+        soft = [s for s in core.SOFTWARE if s.name in d.get("software", [])]
+        if self.sys.system:
+            self.cfg = core.Config(None, [(core.real_user(), "")], "", comp, d.get("shell", ""), soft,
+                                   d.get("aur", "yay"), "UTC", system=True)
+        else:
+            users = [(n, self.secrets[n]) for n in d["users"]]
+            self.cfg = core.Config(d["plan"], users, self.secrets["root"], comp, d.get("shell", ""), soft,
+                                   d.get("aur", "yay"), self.sys.tz)
         runner = core.Runner(self.sys.mode)
         self.ctx = core.Ctx(runner, self.cfg)
         self.steps = core.build_steps(self.cfg)
@@ -1375,8 +1406,10 @@ class App:
         hw = min(22, rows - wy - 2)
         self.header(g, cols, hf, t)
         scr = self.screens[self.idx]
-        draw_window(g, wx, wy, ww, hw, scr.title, "Этап %d из %d" % (self.idx + 1, len(self.screens)),
-                    MODE_TAG[self.sys.mode])
+        hidden = [i for i, sc in enumerate(self.screens) if self.sys.system and isinstance(sc, (Users, Disks, Install))]
+        stage = self.idx + 1 - sum(1 for i in hidden if i < self.idx)
+        tag = MODE_TAG[self.sys.mode] or ("из установленной системы" if self.sys.system else "")
+        draw_window(g, wx, wy, ww, hw, scr.title, "Этап %d из %d" % (stage, len(self.screens) - len(hidden)), tag)
         r = SimpleNamespace(x=wx, y=wy, w=ww, h=hw, cx=wx + 3, cy=wy + 2, cw=ww - 6, ch=hw - 4)
         scr.draw(g, r, t, self)
         draw_hints(g, cols, rows - 1, scr.hints(self))
@@ -1467,6 +1500,7 @@ def main():
     ap = argparse.ArgumentParser(description="Aster installer — установщик Arch Linux")
     ap.add_argument("--demo", action="store_true", help="показать интерфейс, ничего не читая и не меняя")
     ap.add_argument("--dry-run", action="store_true", help="настоящие диски, но команды только в лог")
+    ap.add_argument("--system", action="store_true", help="режим «из системы»: поставить композитор/шелл/софт без разметки дисков")
     ap.add_argument("--no-intro", action="store_true", help="пропустить интро-анимацию")
     ap.add_argument("--no-windows", dest="windows", action="store_false", help="демо-диск без Windows")
     ap.add_argument("--tty", action="store_true", help="режим Linux-консоли (16 цветов, простые символы)")
@@ -1475,17 +1509,20 @@ def main():
     TTY = TTY or opts.tty
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         sys.exit("Нужен интерактивный терминал.")
+    on_iso = core.is_live_iso()
+    opts.system = (opts.system or not on_iso) and not opts.demo
     if opts.demo:
         mode = "demo"
     elif opts.dry_run:
         mode = "dry"
-    elif core.is_live_iso():
+    elif on_iso and not opts.system:
         mode = "real"
     else:
-        mode = "demo"
-        print("\x1b[33mЭто не live-ISO Arch Linux — запускаю ДЕМО (ничего не изменится).\x1b[0m")
-        print("Настоящая установка работает только с загрузочной флешки/ISO.")
-        time.sleep(1.8)
+        mode = "real"      # режим «из системы»: настоящая установка пакетов
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            print("\x1b[33mРежим «из системы»: нужны права root, запрашиваю sudo…\x1b[0m")
+            os.execvp("sudo", ["sudo", "-E", sys.executable, os.path.abspath(__file__)] +
+                      [a for a in sys.argv[1:] if a != "--no-intro"] + ["--no-intro"])
     if not opts.no_intro and mode == "demo":
         intro.play(argparse.Namespace(loop=False, speed=1.6, fps=30))
     app = App(opts, mode)

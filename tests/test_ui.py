@@ -122,6 +122,34 @@ class Flow(unittest.TestCase):
         finally:
             core.s_preflight = orig
 
+    def test_system_mode_flow(self):
+        """Режим «из системы» (dry): нет этапов диска/пользователей, ставится Aster Shell, диск не трогается."""
+        log = "/tmp/aster-test-ui.log"
+        open(log, "w").close()
+        app = ai.App(types.SimpleNamespace(windows=True, system=True), "dry")
+        self.t0 = time.perf_counter()
+        self.app, self.cols, self.rows = app, 100, 40
+        self.wait_for("режим «из системы»")
+        self.key("enter")                         # Да
+        self.wait_for("Hyprland")
+        self.key("enter")                         # Hyprland
+        self.wait_for("теперь задайте внешний вид")
+        self.key("down", "enter")                 # Aster Shell
+        self.wait_for("Поиск")
+        self.key("down", "space", "enter")
+        self.wait_for("Какой установить")
+        self.key("enter")                         # yay
+        self.wait_for("Всё готово")
+        self.assertNotIn("Разметка дисков", self.frame())
+        self.key("right", "enter")                # Начать
+        self.wait_for("Готово!", timeout=60)
+        text = open(log, encoding="utf-8").read()
+        self.assertEqual(self.app.cfg.shell, "Aster Shell [BETA]")
+        self.assertIn("install.sh --link", text)
+        self.assertIn("pacman -Syu", text)
+        for bad in ("sgdisk", "arch-chroot", "mkfs", "pacstrap", "useradd", "grub"):
+            self.assertNotIn(bad, text)
+
     def test_small_terminal(self):
         self.drive(True, 80, 24)
         self.wait_for("Добро пожаловать")

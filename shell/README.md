@@ -20,6 +20,9 @@
 - **Уведомления**: Aster сам принимает их (mako/dunst выключи), тосты над доком.
 
 ## Установка
+Через установщик: на установленной Arch запусти его (`curl -fsSL is.gd/asterinstall | python3`), он сам перейдёт
+в режим «из системы» → Hyprland → Aster Shell. Либо вручную:
+
 Нужно: `quickshell`. Желательно: `matugen`, `wl-clipboard`, `swww` (обои).
 
 ```
