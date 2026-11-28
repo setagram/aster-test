@@ -61,7 +61,7 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: 10
         spacing: 2
-        Btn { text: "Lock"; onClicked: root.act(Config.commands.lock) }
+        Btn { text: "Lock"; onClicked: root.act("qs -c aster ipc call lock activate") }
         Btn { text: "Sleep"; onClicked: root.act(Config.commands.suspend) }
         Btn { text: "Reboot"; armedText: "Точно?"; onClicked: root.act(Config.commands.reboot) }
         Btn { text: "Off"; armedText: "Точно?"; onClicked: root.act(Config.commands.poweroff) }

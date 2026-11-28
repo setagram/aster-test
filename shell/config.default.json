@@ -13,18 +13,33 @@
     "clockFormat": "HH:mm",
     "showLayout": true,
     "showTray": true,
-    "pinned": ["firefox", "kitty", "org.kde.dolphin", "org.telegram.desktop"]
+    "pinned": [
+      "firefox",
+      "kitty",
+      "org.kde.dolphin",
+      "org.telegram.desktop"
+    ]
   },
   "hub": {
     "opacity": 0.86,
-    "tiles": ["clock", "system", "app:firefox", "app:kitty", "app:org.kde.dolphin", "app:org.telegram.desktop"]
+    "tiles": [
+      "clock",
+      "system",
+      "app:firefox",
+      "app:kitty",
+      "app:org.kde.dolphin",
+      "app:org.telegram.desktop"
+    ]
   },
   "commands": {
-    "lock": "pidof hyprlock || hyprlock",
     "suspend": "systemctl suspend",
     "reboot": "systemctl reboot",
     "poweroff": "systemctl poweroff",
     "settings": "xdg-open ~/.config/aster/config.json",
     "terminal": "kitty"
+  },
+  "lock": {
+    "testMode": true,
+    "testSeconds": 20
   }
 }

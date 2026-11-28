@@ -18,3 +18,4 @@ HubRight HubRight.qml
 NotifCard NotifCard.qml
 ProfileBar ProfileBar.qml
 Launcher Launcher.qml
+Lock Lock.qml

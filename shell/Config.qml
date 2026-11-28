@@ -13,6 +13,7 @@ Singleton {
     property alias dock: adapter.dock
     property alias hub: adapter.hub
     property alias commands: adapter.commands
+    property alias lock: adapter.lock
 
     FileView {
         path: root.dir + "/config.json"
@@ -44,8 +45,11 @@ Singleton {
                 property real opacity: 0.86
                 property list<string> tiles: ["clock", "system", "app:firefox", "app:kitty", "app:org.kde.dolphin", "app:org.telegram.desktop"]
             }
+            property JsonObject lock: JsonObject {
+                property bool testMode: true      // авто-разблокировка (на время тестов!)
+                property int testSeconds: 20
+            }
             property JsonObject commands: JsonObject {
-                property string lock: "pidof hyprlock || hyprlock"
                 property string suspend: "systemctl suspend"
                 property string reboot: "systemctl reboot"
                 property string poweroff: "systemctl poweroff"

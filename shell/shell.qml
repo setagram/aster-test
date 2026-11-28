@@ -6,6 +6,7 @@ import Quickshell.Io
 ShellRoot {
     Dock { }
     Toasts { }
+    Lock { }
     LazyLoader {
         active: State.open
         Hub { }

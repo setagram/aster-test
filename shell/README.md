@@ -14,17 +14,20 @@
 - **Лаунчер** (клик по поиску, просто начать печатать в хабе или `SUPER+SPACE`):
   приложения, поиск в любой раскладке (`срщьшгь` найдёт Chromium), калькулятор (`2+2*3`, `sqrt(16)`, `50%*200`),
   команды после `>` с автодополнением (`Tab`), `Ctrl+Enter` — команда в терминале.
+- **Блокировка** (`SUPER+L` или кнопка Lock): свой экран на `WlSessionLock` + PAM (сервис `login`), подход как у serpantinum.
+  **`lock.testMode` включён по умолчанию** — экран сам разблокируется через 20 с. Выключи его в `config.json`, когда
+  убедишься, что пароль принимается. Esc не разблокирует. Аварийный выход из TTY — в `hypr/README.md`.
 - **Уведомления**: Aster сам принимает их (mako/dunst выключи), тосты над доком.
 
 ## Установка
-Нужно: `quickshell`. Желательно: `hyprlock`, `matugen`, `wl-clipboard`, `swww` (обои).
+Нужно: `quickshell`. Желательно: `matugen`, `wl-clipboard`, `swww` (обои).
 
 ```
 cd shell
 ./install.sh          # или ./install.sh --link, чтобы шелл брался прямо из репозитория
 qs -c aster
 ```
-Автозапуск, бинды и размытие: [hypr/README.md](hypr/README.md).
+Автозапуск, бинды и размытие (Lua-конфиг Hyprland): [hypr/README.md](hypr/README.md).
 Тема из обоев: `aster-theme ~/Pictures/wall.png` (без matugen работает запасная палитра).
 
 ## Конфиг
@@ -33,12 +36,12 @@ qs -c aster
 (`firefox`, `kitty`, `org.telegram.desktop`); если файла нет, ячейка скрывается.
 
 ## Пока нет
-Окно настроек (GUI), папки и погода/питомец в хабе, значки вместо подписей на кнопках питания, заставка lock
-(зовётся `hyprlock`), перетаскивание в доке.
+Окно настроек (GUI), папки и погода/питомец в хабе, значки вместо подписей на кнопках питания, перетаскивание в доке.
 
 ## Не проверено
 - Флаги matugen (`matugen image … -m dark -c …`) и синтаксис шаблона `{{colors.primary.default.hex}}` — по памяти.
-- Синтаксис `layerrule` зависит от версии Hyprland.
+- Опция `misc.allow_session_lock_restore` в `aster.lua` (не нашёл в документации) и `hl.layer_rule` (взят из сторонней Lua-документации).
+- Lock целиком: PAM-сервис `login` и поведение `WlSessionLock` в Hyprland. **Тестируй в виртуалке.**
 - `PopupWindow.anchor.item` / `HyprlandFocusGrab` в трее нужны свежего Quickshell.
 
 ## Лицензия
