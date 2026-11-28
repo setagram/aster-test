@@ -202,6 +202,33 @@ class Parsing(unittest.TestCase):
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(all(s.cat in core.CATS for s in core.SOFTWARE))
 
+    def test_system_mode_installs_only_missing(self):
+        """Режим «из системы»: уже установленное пропускается, -Syu не вызывается."""
+        import stat, tempfile
+        d = tempfile.mkdtemp()
+        fake = os.path.join(d, "pacman")
+        with open(fake, "w") as f:      # «установлены» hyprland и kitty; -T печатает недостающие
+            f.write('#!/bin/sh\n[ "$1" = "-T" ] || exit 0\nshift\nfor p in "$@"; do case $p in hyprland|kitty) ;; '
+                    '*) echo $p;; esac; done\nexit 0\n')
+        os.chmod(fake, os.stat(fake).st_mode | stat.S_IEXEC)
+        old = os.environ["PATH"]
+        os.environ["PATH"] = d + ":" + old
+        try:
+            comp = next(c for c in core.COMPOSITORS if c.name == "Hyprland")
+            cfg = core.Config(None, [("u", "")], "", comp, "", [], "yay", "UTC", system=True)
+            lines = []
+            r = core.Runner("dry", on_line=lambda lvl, t: lines.append(t), log_path=os.devnull)
+            c = core.Ctx(r, cfg)
+            core.pacman_install(c, ["hyprland", "kitty", "wofi"])
+            self.assertTrue(any(l.startswith("$ pacman -S --noconfirm --needed wofi") for l in lines), lines)
+            self.assertFalse(any("-Syu" in l for l in lines))
+            lines.clear()
+            core.s_sys_comp(c)               # hyprland уже стоит — всё пропускается
+            self.assertFalse(any(l.startswith("$ pacman -S") for l in lines), lines)
+            self.assertTrue(any("уже установлен" in l for l in lines))
+        finally:
+            os.environ["PATH"] = old
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -146,7 +146,8 @@ class Flow(unittest.TestCase):
         text = open(log, encoding="utf-8").read()
         self.assertEqual(self.app.cfg.shell, "Aster Shell [BETA]")
         self.assertIn("install.sh --link", text)
-        self.assertIn("pacman -Syu", text)
+        self.assertIn("--needed", text)
+        self.assertNotIn("-Syu", text)
         for bad in ("sgdisk", "arch-chroot", "mkfs", "pacstrap", "useradd", "grub"):
             self.assertNotIn(bad, text)
 

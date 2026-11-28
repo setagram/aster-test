@@ -982,6 +982,30 @@ def aster_update_status():
     return "available" if a and b and a != b else "current"
 
 
+
+def pacman_missing(c, pkgs):
+    """Каких пакетов (из pkgs) нет в системе. pacman -T только читает, поэтому работает и в dry-run."""
+    if c.r.mode == "demo" or not shutil.which("pacman"):
+        return list(pkgs)
+    _, out = c.r.run(["pacman", "-T"] + list(pkgs), check=False, capture=True, ro=True)
+    return [l.strip() for l in (out or "").splitlines() if l.strip()]
+
+
+def pacman_install(c, pkgs):
+    """Ставит только недостающее, без -y и без полного обновления системы (быстро).
+    Если пакеты не скачались (устаревшие базы) — повторяет с -Syu."""
+    miss = pacman_missing(c, pkgs)
+    if not miss:
+        c.r.say("ok", "уже установлено: " + " ".join(pkgs[:6]) + (" …" if len(pkgs) > 6 else ""))
+        return
+    c.r.say("run", "нужно поставить: " + " ".join(miss))
+    try:
+        c.chroot("pacman", "-S", "--noconfirm", "--needed", *miss)
+    except StepError:
+        c.r.say("warn", "не вышло — обновляю базы пакетов и пробую ещё раз")
+        c.chroot("pacman", "-Syu", "--noconfirm", "--needed", *miss, retries=2)
+
+
 def s_sys_prepare(c):
     """Временный sudo без пароля (для AUR-помощника и flatpak), multilib для Steam, базовые утилиты."""
     c.write(TMP_SUDO, "%s ALL=(ALL) NOPASSWD: ALL\n" % c.user, mode=0o440)
@@ -1004,7 +1028,7 @@ def s_sys_prepare(c):
             c.r.say("warn", "включаю multilib в /etc/pacman.conf (нужен для Steam)")
             c.chroot("sed", "-i", r"/^#\[multilib\]/,/^#Include/ s/^#//", "/etc/pacman.conf")
     if base:
-        c.chroot("pacman", "-Syu", "--noconfirm", "--needed", *sorted(set(base)), retries=3)
+        pacman_install(c, sorted(set(base)))
     if any(s.src == "flatpak" for s in c.cfg.software):
         c.chroot("flatpak", "remote-add", "--if-not-exists", "flathub",
                  "https://dl.flathub.org/repo/flathub.flatpakrepo", check=False)
@@ -1012,10 +1036,14 @@ def s_sys_prepare(c):
 
 def s_sys_comp(c):
     """Пакеты композитора/рабочего стола. -Syu, чтобы не получить частичное обновление."""
+    pk = c.cfg.comp.pkgs
+    if pacman_missing(c, pk[:1]) == []:
+        c.r.say("ok", "%s уже установлен — пропускаю (ваши настройки не трогаю)" % c.cfg.comp.name)
+        return
     try:
-        c.chroot("pacman", "-Syu", "--noconfirm", "--needed", *c.cfg.comp.pkgs, retries=3)
+        pacman_install(c, pk)
     except StepError:
-        c.failed.append((c.cfg.comp.name, "sudo pacman -Syu --needed " + " ".join(c.cfg.comp.pkgs)))
+        c.failed.append((c.cfg.comp.name, "sudo pacman -S --needed " + " ".join(pk)))
         raise
 
 
@@ -1028,8 +1056,9 @@ def s_sys_aur_helper(c):
 
 def s_aster_shell(c):
     try:
-        c.chroot("pacman", "-S", "--noconfirm", "--needed", "quickshell", "wl-clipboard", "git", retries=3)
-        c.chroot("pacman", "-S", "--noconfirm", "--needed", "matugen", check=False)   # тема из обоев: необязательно
+        pacman_install(c, ["quickshell", "wl-clipboard", "git"])
+        if pacman_missing(c, ["matugen"]):
+            c.chroot("pacman", "-S", "--noconfirm", "--needed", "matugen", check=False)   # тема из обоев: необязательно
         dest = c.home + "/.local/share/aster"
         c.as_user("bash", "-c",
                   "set -e; if [ -d %(d)s/.git ]; then git -C %(d)s pull --ff-only; "
