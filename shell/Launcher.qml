@@ -34,7 +34,7 @@ Item {
     function activate(term) {
         const r = results[list.currentIndex]
         if (!r) return
-        State.close()
+        Ui.close()
         if (r.kind === "app") r.entry.execute()
         else if (r.kind === "calc") Quickshell.execDetached(["wl-copy", r.text])
         else if (term) Quickshell.execDetached([Config.commands.terminal, "-e", "sh", "-c", r.text])
@@ -56,7 +56,7 @@ Item {
         apps = DesktopEntries.applications.values
             .filter(e => !e.noDisplay)
             .map(e => ({ name: e.name, generic: e.genericName || "", id: e.id, keywords: (e.keywords || []).join(" "), entry: e }))
-        if (State.pendingText !== "") { input.text = State.pendingText; State.pendingText = "" }
+        if (Ui.pendingText !== "") { input.text = Ui.pendingText; Ui.pendingText = "" }
         input.forceActiveFocus()
         input.cursorPosition = input.text.length
     }
@@ -87,7 +87,7 @@ Item {
             clip: true
             onTextChanged: root.query = text
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_Escape) { State.close(); event.accepted = true }
+                if (event.key === Qt.Key_Escape) { Ui.close(); event.accepted = true }
                 else if (event.key === Qt.Key_Down) { list.currentIndex = Math.min(list.count - 1, list.currentIndex + 1); event.accepted = true }
                 else if (event.key === Qt.Key_Up) { list.currentIndex = Math.max(0, list.currentIndex - 1); event.accepted = true }
                 else if (event.key === Qt.Key_Tab) { root.tabComplete(); event.accepted = true }

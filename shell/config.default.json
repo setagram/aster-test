@@ -1,9 +1,9 @@
 {
   "dock": {
-    "size": 56,
-    "radius": 16,
-    "margin": 12,
-    "spacing": 8,
+    "size": 44,
+    "radius": 14,
+    "margin": 8,
+    "spacing": 6,
     "opacity": 0.78,
     "borderOpacity": 1.0,
     "reserveSpace": true,

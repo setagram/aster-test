@@ -25,7 +25,7 @@ Singleton {
             n.tracked = true
             n.closed.connect(() => root.drop(n))
             root.items = [n, ...root.items]
-            if (!State.open) root.popups = [n, ...root.popups].slice(0, 3)
+            if (!Ui.open) root.popups = [n, ...root.popups].slice(0, 3)
         }
     }
 }

@@ -21,6 +21,7 @@ Singleton {
     FileView {
         path: Quickshell.env("HOME") + "/.cache/aster/colors.json"
         watchChanges: true
+        printErrors: false
         onFileChanged: reload()
         adapter: JsonAdapter {
             id: a

@@ -38,7 +38,7 @@ Singleton {
         interval: 2000
         repeat: true
         triggeredOnStart: true
-        running: State.open && State.mode === "hub"
+        running: Ui.open && Ui.mode === "hub"
         onTriggered: if (!p.running) p.running = true
     }
 }

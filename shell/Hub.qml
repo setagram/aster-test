@@ -15,12 +15,12 @@ PanelWindow {
     // клик мимо панели закрывает
     MouseArea {
         anchors.fill: parent
-        onClicked: State.close()
+        onClicked: Ui.close()
     }
 
     Rectangle {
         id: panel
-        readonly property int dockSpace: Config.dock.size + Config.dock.margin + 16 + 12
+        readonly property int dockSpace: Config.dock.size + Config.dock.margin + 12 + 12
         width: Math.min(820, win.width - 32)
         height: Math.min(500, win.height - dockSpace - 32)
         anchors.horizontalCenter: parent.horizontalCenter
@@ -41,7 +41,7 @@ PanelWindow {
 
         Loader {
             anchors.fill: parent
-            sourceComponent: State.mode === "launcher" ? launcherC : hubC
+            sourceComponent: Ui.mode === "launcher" ? launcherC : hubC
         }
     }
 
@@ -51,11 +51,11 @@ PanelWindow {
             focus: true
             Component.onCompleted: forceActiveFocus()
             Keys.onPressed: event => {
-                if (event.key === Qt.Key_Escape) { State.close(); event.accepted = true }
+                if (event.key === Qt.Key_Escape) { Ui.close(); event.accepted = true }
                 else if (event.text.length > 0 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
                     // начали печатать: превращаемся в лаунчер
-                    State.pendingText = event.text
-                    State.mode = "launcher"
+                    Ui.pendingText = event.text
+                    Ui.mode = "launcher"
                     event.accepted = true
                 }
             }

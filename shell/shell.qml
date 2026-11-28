@@ -8,15 +8,15 @@ ShellRoot {
     Toasts { }
     Lock { }
     LazyLoader {
-        active: State.open
+        active: Ui.open
         Hub { }
     }
 
     // qs -c aster ipc call aster hub | launcher | close
     IpcHandler {
         target: "aster"
-        function hub(): void { State.toggle("hub") }
-        function launcher(): void { State.toggle("launcher") }
-        function close(): void { State.close() }
+        function hub(): void { Ui.toggle("hub") }
+        function launcher(): void { Ui.toggle("launcher") }
+        function close(): void { Ui.close() }
     }
 }

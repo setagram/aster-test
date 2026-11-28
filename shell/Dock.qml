@@ -6,7 +6,7 @@ import Quickshell.Wayland
 PanelWindow {
     id: win
     readonly property var d: Config.dock
-    readonly property int pad: 8
+    readonly property int pad: 6
 
     anchors.bottom: true
     margins.bottom: d.margin
@@ -37,7 +37,7 @@ PanelWindow {
 
             ExploreButton {
                 size: d.size
-                onClicked: State.toggle("hub")
+                onClicked: Ui.toggle("hub")
             }
             Item {
                 width: 1
@@ -75,7 +75,7 @@ PanelWindow {
                 Text {
                     text: Qt.formatTime(clock.date, d.showSeconds ? "HH:mm:ss" : d.clockFormat)
                     color: Theme.fg
-                    font.pixelSize: 14
+                    font.pixelSize: 13
                     font.bold: true
                 }
                 Text {

@@ -7,7 +7,7 @@ PanelWindow {
     id: win
     visible: Notifs.popups.length > 0
     anchors.bottom: true
-    margins.bottom: Config.dock.margin + Config.dock.size + 16 + 12
+    margins.bottom: Config.dock.margin + Config.dock.size + 12 + 12
     implicitWidth: 360
     implicitHeight: col.implicitHeight
     exclusionMode: ExclusionMode.Ignore

@@ -29,7 +29,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.IBeamCursor
-                onClicked: State.mode = "launcher"
+                onClicked: Ui.mode = "launcher"
             }
         }
         Rectangle {
@@ -45,7 +45,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: { State.close(); State.run(Config.commands.settings) }
+                onClicked: { Ui.close(); Ui.run(Config.commands.settings) }
             }
         }
     }

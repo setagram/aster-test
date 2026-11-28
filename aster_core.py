@@ -593,6 +593,7 @@ class Config:
     tz: str = "UTC"
     hostname: str = "archlinux"
     lang: str = "ru_RU.UTF-8"
+    update: bool = False         # только обновить Aster (git pull + install.sh)
     system: bool = False         # режим «из установленной системы»: без диска/пользователей/загрузчика
 
 
@@ -956,6 +957,31 @@ def s_comp_aur(c):
 ASTER_REPO = "https://github.com/setagram/aster-test"
 
 
+def aster_dir():
+    return "/home/%s/.local/share/aster" % real_user() if real_user() != "root" else "/root/.local/share/aster"
+
+
+def _git_as_user(*args, timeout=25):
+    cmd = ["git", "-C", aster_dir()] + list(args)
+    if hasattr(os, "geteuid") and os.geteuid() == 0 and real_user() != "root":
+        cmd = ["sudo", "-u", real_user(), "-H"] + cmd
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+def aster_update_status():
+    """'none' — Aster не установлен, 'current' — актуальная версия, 'available' — есть обновление, 'unknown' — не удалось проверить."""
+    if not os.path.isdir(aster_dir() + "/.git"):
+        return "none"
+    try:
+        if _git_as_user("fetch", "--quiet", "origin").returncode != 0:
+            return "unknown"
+        a = _git_as_user("rev-parse", "HEAD").stdout.strip()
+        b = _git_as_user("rev-parse", "@{u}").stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return "available" if a and b and a != b else "current"
+
+
 def s_sys_prepare(c):
     """Временный sudo без пароля (для AUR-помощника и flatpak), multilib для Steam, базовые утилиты."""
     c.write(TMP_SUDO, "%s ALL=(ALL) NOPASSWD: ALL\n" % c.user, mode=0o440)
@@ -1021,6 +1047,14 @@ def s_aster_shell(c):
         raise
 
 
+def s_aster_update(c):
+    try:
+        c.as_user("bash", "-c", "set -e; git -C %(d)s pull --ff-only; bash %(d)s/shell/install.sh --link" % {"d": c.home + "/.local/share/aster"})
+    except StepError:
+        c.failed.append(("Обновление Aster", "git -C ~/.local/share/aster pull && bash ~/.local/share/aster/shell/install.sh --link"))
+        raise
+
+
 def s_shell_stub(c):
     c.r.say("warn", "шелл «%s»: автоматическая установка появится в следующей версии (заглушка)" % c.cfg.shell)
 
@@ -1065,8 +1099,14 @@ def build_system_steps(cfg):
     return [], post
 
 
+def build_update_steps(cfg):
+    return [], [Step("Обновление Aster", s_aster_update), Step("Завершение", s_finish, fatal=False)]
+
+
 def build_steps(cfg):
     """(base_steps, post_steps)"""
+    if getattr(cfg, "update", False):
+        return build_update_steps(cfg)
     if cfg.system:
         return build_system_steps(cfg)
     p = cfg.plan

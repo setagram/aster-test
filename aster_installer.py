@@ -278,6 +278,7 @@ class Sys:
     def __init__(self, mode, windows=True, system=False):
         self.mode, self.windows, self.system = mode, windows, system
         self.disks, self.ready, self.error, self.tz = [], False, "", "UTC"
+        self.update = "none"       # none | current | available | unknown
         self.problems = core.problems(mode, system)
         if mode == "dry" and not system and hasattr(os, "geteuid") and os.geteuid() != 0:
             self.problems.append((False, "нет прав root: свободное место на дисках определить нельзя (dry-run)"))
@@ -291,6 +292,7 @@ class Sys:
                 self.tz = "Europe/Moscow"
             elif self.system:
                 self.tz = "—"
+                self.update = core.aster_update_status()
             else:
                 self.rescan()
                 self.tz = core.detect_tz()
@@ -333,7 +335,13 @@ class Welcome(Screen):
     title = "Приветствие"
 
     def enter(self, app, t):
-        self.sel, self.err = 1, ""
+        self.sel, self.err = (2 if self.has_update(app) else 1), ""
+
+    def has_update(self, app):
+        return app.sys.system and app.sys.update == "available"
+
+    def labels(self, app):
+        return ["Нет", "Обновить Aster", "Да"] if self.has_update(app) else ["Нет", "Да"]
 
     def hints(self, app):
         return [("←/→", "выбор"), ("Tab", "переключить"), ("Enter", "подтвердить"), ("Ctrl+C", "выход")]
@@ -366,16 +374,25 @@ class Welcome(Screen):
         if self.err:
             g.put(r.cx, r.cy + r.ch - 4, self.err, ERR)
         g.put(r.cx, r.cy + r.ch - 3, "Продолжить?", ACCENT2, bold=True)
-        draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1, ["Нет", "Да"], self.sel)
+        if self.has_update(app):
+            g.put(r.cx + 14, r.cy + r.ch - 3, "· доступно обновление Aster", OK)
+        draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1, self.labels(app), self.sel)
 
     def key(self, app, k):
-        if toggle_key(k):
-            self.sel = 1 - self.sel
+        n = len(self.labels(app))
+        if k == "left":
+            self.sel = max(0, self.sel - 1)
+        elif k == "right":
+            self.sel = min(n - 1, self.sel + 1)
+        elif toggle_key(k):
+            self.sel = (self.sel + 1) % n
         elif k == "enter":
             if self.sel == 0:
                 app.quit("Установка отменена.")
             elif any(b for b, _ in app.sys.problems):
                 self.err = "Установка невозможна: исправьте отмеченное красным"
+            elif n == 3 and self.sel == 1:
+                app.start_update()
             else:
                 app.next()
 
@@ -1250,7 +1267,10 @@ class Finish(Screen):
         y = r.cy
         g.put(r.cx, y, "Готово!" if app.sys.system else "Aster установлен!", ACCENT, bold=True)
         y += 2
-        if app.sys.system:
+        if app.sys.system and d.get("update"):
+            txt = ("Aster обновлён. Quickshell сам перечитывает файлы шелла; если что-то выглядит странно — "
+                   "перезапустите: pkill quickshell; qs -c aster")
+        elif app.sys.system:
             comp = next((c for c in core.COMPOSITORS if c.name == d.get("comp")), None)
             txt = ("Пакеты установлены. Менеджер входа я не включал — чтобы запускать рабочий стол при загрузке: "
                    "sudo systemctl enable %s. Либо запустите композитор из TTY командой, например, Hyprland." %
@@ -1265,8 +1285,9 @@ class Finish(Screen):
         if d.get("dual") and not app.sys.system:
             g.put(r.cx, y, "• В меню загрузки появятся Arch Linux и Windows.", OK)
             y += 1
-        g.put(r.cx, y, "• Рабочий стол: %s" % d.get("comp", "—"), TEXT)
-        y += 1
+        if not d.get("update"):
+            g.put(r.cx, y, "• Рабочий стол: %s" % d.get("comp", "—"), TEXT)
+            y += 1
         failed = app.ctx.failed if app.ctx else []
         if failed:
             for l in wrap("! Не поставились: %s. Команды лежат в ~/aster-retry.sh" % ", ".join(f[0] for f in failed), r.cw):
@@ -1344,7 +1365,7 @@ class App:
         soft = [s for s in core.SOFTWARE if s.name in d.get("software", [])]
         if self.sys.system:
             self.cfg = core.Config(None, [(core.real_user(), "")], "", comp, d.get("shell", ""), soft,
-                                   d.get("aur", "yay"), "UTC", system=True)
+                                   d.get("aur", "yay"), "UTC", system=True, update=bool(d.get("update")))
         else:
             users = [(n, self.secrets[n]) for n in d["users"]]
             self.cfg = core.Config(d["plan"], users, self.secrets["root"], comp, d.get("shell", ""), soft,
@@ -1352,6 +1373,12 @@ class App:
         runner = core.Runner(self.sys.mode)
         self.ctx = core.Ctx(runner, self.cfg)
         self.steps = core.build_steps(self.cfg)
+
+    def start_update(self):
+        """Быстрый пункт: только обновить Aster (git pull + install.sh), минуя все вопросы."""
+        self.data.update(comp="Hyprland", qs=True, shell="Aster Shell [BETA]", software=[], aur="yay", update=True)
+        self.build()
+        self._go(next(i for i, sc in enumerate(self.screens) if isinstance(sc, PostInstall)))
 
     def start_worker(self, kind):
         if self.ctx is None:

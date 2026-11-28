@@ -1,6 +1,6 @@
 singleton Config Config.qml
 singleton Theme Theme.qml
-singleton State State.qml
+singleton Ui Ui.qml
 singleton Notifs Notifs.qml
 singleton Kbd Kbd.qml
 singleton Sys Sys.qml

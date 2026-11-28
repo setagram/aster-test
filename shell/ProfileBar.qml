@@ -11,7 +11,7 @@ Rectangle {
     border.width: 1
     border.color: Theme.outlineVariant
 
-    function act(cmd) { State.close(); State.run(cmd) }
+    function act(cmd) { Ui.close(); Ui.run(cmd) }
 
     Row {
         anchors.verticalCenter: parent.verticalCenter

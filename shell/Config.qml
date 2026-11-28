@@ -26,10 +26,10 @@ Singleton {
         adapter: JsonAdapter {
             id: adapter
             property JsonObject dock: JsonObject {
-                property int size: 56
-                property int radius: 16
-                property int margin: 12
-                property int spacing: 8
+                property int size: 44
+                property int radius: 14
+                property int margin: 8
+                property int spacing: 6
                 property real opacity: 0.78
                 property real borderOpacity: 1.0
                 property bool reserveSpace: true

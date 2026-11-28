@@ -150,6 +150,43 @@ class Flow(unittest.TestCase):
         for bad in ("sgdisk", "arch-chroot", "mkfs", "pacstrap", "useradd", "grub"):
             self.assertNotIn(bad, text)
 
+    def test_update_aster_quick_item(self):
+        """Если есть обновление Aster — на приветствии третья кнопка; она сразу запускает только git pull + install.sh."""
+        import aster_core as core
+        log = "/tmp/aster-test-ui.log"
+        open(log, "w").close()
+        orig = core.aster_update_status
+        core.aster_update_status = lambda: "available"
+        try:
+            app = ai.App(types.SimpleNamespace(windows=True, system=True), "dry")
+            self.t0 = time.perf_counter()
+            self.app, self.cols, self.rows = app, 100, 40
+            self.wait_for("Обновить Aster")
+            self.assertIn("доступно обновление", self.frame())
+            self.key("left", "enter")                 # выбрать «Обновить Aster»
+            self.wait_for("Aster обновлён", timeout=30)
+        finally:
+            core.aster_update_status = orig
+        with open(log, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("pull --ff-only", text)
+        self.assertIn("install.sh --link", text)
+        self.assertNotIn("pacman", text)
+
+    def test_no_update_button_when_current(self):
+        import aster_core as core
+        orig = core.aster_update_status
+        core.aster_update_status = lambda: "current"
+        try:
+            app = ai.App(types.SimpleNamespace(windows=True, system=True), "dry")
+            self.t0 = time.perf_counter()
+            self.app, self.cols, self.rows = app, 100, 40
+            self.wait_for("режим «из системы»")
+            time.sleep(0.3)
+            self.assertNotIn("Обновить Aster", self.frame())
+        finally:
+            core.aster_update_status = orig
+
     def test_small_terminal(self):
         self.drive(True, 80, 24)
         self.wait_for("Добро пожаловать")

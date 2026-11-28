@@ -97,7 +97,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: { if (tile.entry) { State.close(); tile.entry.execute() } }
+                onClicked: { if (tile.entry) { Ui.close(); tile.entry.execute() } }
             }
         }
     }
