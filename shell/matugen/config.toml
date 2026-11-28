@@ -1,0 +1,6 @@
+# Конфиг matugen для Aster. Цвета пишутся в ~/.cache/aster/colors.json, шелл подхватывает на лету.
+[config]
+
+[templates.aster]
+input_path = "~/.config/aster/matugen/colors.template.json"
+output_path = "~/.cache/aster/colors.json"

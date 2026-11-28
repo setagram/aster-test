@@ -1,0 +1,20 @@
+singleton Config Config.qml
+singleton Theme Theme.qml
+singleton State State.qml
+singleton Notifs Notifs.qml
+singleton Kbd Kbd.qml
+singleton Sys Sys.qml
+Flower Flower.qml
+Btn Btn.qml
+Ring Ring.qml
+ExploreButton ExploreButton.qml
+DockApp DockApp.qml
+Tray Tray.qml
+Dock Dock.qml
+Toasts Toasts.qml
+Hub Hub.qml
+Tiles Tiles.qml
+HubRight HubRight.qml
+NotifCard NotifCard.qml
+ProfileBar ProfileBar.qml
+Launcher Launcher.qml

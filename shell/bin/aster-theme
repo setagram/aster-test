@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# aster-theme <картинка> — ставит обои и пересчитывает цвета шелла через matugen
+set -euo pipefail
+img="${1:?usage: aster-theme /path/to/wallpaper.png}"
+img="$(realpath "$img")"
+cfg="$HOME/.config/aster/matugen/config.toml"
+mkdir -p "$HOME/.cache/aster"
+
+command -v matugen >/dev/null || { echo "matugen не найден (sudo pacman -S matugen или yay -S matugen-bin)"; exit 1; }
+matugen image "$img" -m dark -c "$cfg"
+
+# обои: swww, иначе hyprpaper (если есть), иначе только цвета
+if command -v swww >/dev/null; then
+  pgrep -x swww-daemon >/dev/null || (swww-daemon & sleep 1)
+  swww img "$img" --transition-type fade
+elif command -v hyprctl >/dev/null && pgrep -x hyprpaper >/dev/null; then
+  hyprctl hyprpaper preload "$img" && hyprctl hyprpaper wallpaper ",$img"
+else
+  echo "обои не выставлены: нет swww/hyprpaper (цвета обновлены)"
+fi

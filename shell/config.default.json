@@ -1,0 +1,30 @@
+{
+  "dock": {
+    "size": 56,
+    "radius": 16,
+    "margin": 12,
+    "spacing": 8,
+    "opacity": 0.78,
+    "borderOpacity": 1.0,
+    "reserveSpace": true,
+    "showClock": true,
+    "showSeconds": false,
+    "showDate": false,
+    "clockFormat": "HH:mm",
+    "showLayout": true,
+    "showTray": true,
+    "pinned": ["firefox", "kitty", "org.kde.dolphin", "org.telegram.desktop"]
+  },
+  "hub": {
+    "opacity": 0.86,
+    "tiles": ["clock", "system", "app:firefox", "app:kitty", "app:org.kde.dolphin", "app:org.telegram.desktop"]
+  },
+  "commands": {
+    "lock": "pidof hyprlock || hyprlock",
+    "suspend": "systemctl suspend",
+    "reboot": "systemctl reboot",
+    "poweroff": "systemctl poweroff",
+    "settings": "xdg-open ~/.config/aster/config.json",
+    "terminal": "kitty"
+  }
+}
