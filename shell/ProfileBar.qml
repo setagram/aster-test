@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Widgets
 
 // Плавающая мини-панель: аватар (~/.face.icon), имя, lock / suspend / reboot / poweroff
 Rectangle {
@@ -19,32 +18,7 @@ Rectangle {
         anchors.leftMargin: 8
         spacing: 10
 
-        ClippingRectangle {
-            id: av
-            property int idx: 0
-            readonly property var paths: [Config.home + "/.face.icon", Config.home + "/.face"]
-            width: 40
-            height: 40
-            radius: 20
-            color: Theme.primary
-            Image {
-                anchors.fill: parent
-                visible: status === Image.Ready
-                asynchronous: true
-                sourceSize: Qt.size(80, 80)
-                fillMode: Image.PreserveAspectCrop
-                source: av.idx < av.paths.length ? "file://" + av.paths[av.idx] : ""
-                onStatusChanged: if (status === Image.Error) av.idx++
-            }
-            Text {
-                anchors.centerIn: parent
-                visible: av.idx >= av.paths.length
-                text: Config.user.slice(0, 1).toUpperCase()
-                color: Theme.fgOnPrimary
-                font.pixelSize: 18
-                font.bold: true
-            }
-        }
+        Avatar { size: 40 }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max(40, root.width - 40 - 16 - 20 - btns.width)

@@ -13,7 +13,7 @@ Item {
     readonly property int count: SystemTray.items.values.length
 
     visible: count > 0
-    width: visible ? Math.round(size * 0.6) : 0
+    width: visible ? Math.round(size * 0.5) : 0
     height: size
 
     Rectangle {
@@ -45,8 +45,8 @@ Item {
         anchor.item: root
         anchor.edges: Edges.Top
         anchor.gravity: Edges.Top
-        implicitWidth: grid.implicitWidth + 24
-        implicitHeight: grid.implicitHeight + 24
+        implicitWidth: grid.implicitWidth + 16
+        implicitHeight: grid.implicitHeight + 16 + 8
         color: "transparent"
 
         HyprlandFocusGrab {
@@ -58,7 +58,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             anchors.bottomMargin: 8
-            radius: 20
+            radius: 14
             color: Qt.alpha(Theme.surfaceContainer, 0.95)
             border.width: 1
             border.color: Theme.outlineVariant
@@ -66,23 +66,23 @@ Item {
             Grid {
                 id: grid
                 anchors.centerIn: parent
-                columns: 5
-                spacing: 6
+                columns: 6
+                spacing: 4
                 Repeater {
                     model: SystemTray.items
                     Item {
                         id: cell
                         required property var modelData
-                        width: 36
-                        height: 36
+                        width: 28
+                        height: 28
                         Rectangle {
                             anchors.fill: parent
-                            radius: 12
+                            radius: 9
                             color: Qt.alpha(Theme.primary, cma.containsMouse ? 0.1 : 0)
                         }
                         IconImage {
                             anchors.centerIn: parent
-                            implicitSize: 22
+                            implicitSize: 16
                             source: cell.modelData.icon
                         }
                         MouseArea {

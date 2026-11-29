@@ -7,7 +7,6 @@
 3. Mako/dunst выключи: Aster сам принимает уведомления.
 
 ## Если застрял на экране блокировки
-Пока `lock.testMode` включён в `~/.config/aster/config.json`, экран сам разблокируется через 20 секунд.
 Если Aster упал во время блокировки (красный экран Hyprland): `Ctrl+Alt+F3`, войди и выполни
 
     hyprctl --instance 0 'keyword misc:allow_session_lock_restore 1'

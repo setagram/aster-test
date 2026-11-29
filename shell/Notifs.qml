@@ -22,6 +22,7 @@ Singleton {
         imageSupported: true
         actionsSupported: true
         onNotification: n => {
+            console.log("aster: notification from", n.appName, "-", n.summary)
             n.tracked = true
             n.closed.connect(() => root.drop(n))
             root.items = [n, ...root.items]

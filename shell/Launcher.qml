@@ -97,7 +97,7 @@ Item {
             }
             Text {
                 visible: input.text === ""
-                text: "Приложения, 2+2, >команда"
+                text: "Начните с > для команды"
                 color: Theme.fgDim
                 font.pixelSize: 16
             }

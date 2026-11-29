@@ -12,6 +12,9 @@ Singleton {
         mode = m
         open = true
     }
+    property bool settingsOpen: false
+
     function close() { open = false }
+    function openSettings() { open = false; settingsOpen = true }
     function run(cmd) { Quickshell.execDetached(["sh", "-c", cmd]) }
 }

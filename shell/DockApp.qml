@@ -18,8 +18,9 @@ Item {
         })
     }
 
-    visible: entry !== null
-    width: visible ? size : 0
+    readonly property bool ok: entry !== null
+    visible: ok
+    width: ok ? size : 0
     height: size
 
     Rectangle {

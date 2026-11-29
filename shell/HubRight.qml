@@ -45,7 +45,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: { Ui.close(); Ui.run(Config.commands.settings) }
+                onClicked: Ui.openSettings()
             }
         }
     }

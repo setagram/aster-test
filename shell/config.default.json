@@ -7,17 +7,18 @@
     "opacity": 0.78,
     "borderOpacity": 1.0,
     "reserveSpace": true,
-    "showClock": true,
     "showSeconds": false,
     "showDate": false,
     "clockFormat": "HH:mm",
-    "showLayout": true,
-    "showTray": true,
-    "pinned": [
-      "firefox",
-      "kitty",
-      "org.kde.dolphin",
-      "org.telegram.desktop"
+    "items": [
+      "sep",
+      "app:firefox",
+      "app:kitty",
+      "app:org.kde.dolphin",
+      "app:org.telegram.desktop",
+      "tray",
+      "layout",
+      "clock"
     ]
   },
   "hub": {
@@ -35,11 +36,6 @@
     "suspend": "systemctl suspend",
     "reboot": "systemctl reboot",
     "poweroff": "systemctl poweroff",
-    "settings": "xdg-open ~/.config/aster/config.json",
     "terminal": "kitty"
-  },
-  "lock": {
-    "testMode": true,
-    "testSeconds": 20
   }
 }

@@ -19,3 +19,14 @@ NotifCard NotifCard.qml
 ProfileBar ProfileBar.qml
 Launcher Launcher.qml
 Lock Lock.qml
+Avatar Avatar.qml
+Sld Sld.qml
+Tgl Tgl.qml
+Fld Fld.qml
+Chip Chip.qml
+DropZone DropZone.qml
+PageLook PageLook.qml
+PageWidgets PageWidgets.qml
+PageTheme PageTheme.qml
+PageCommands PageCommands.qml
+Settings Settings.qml

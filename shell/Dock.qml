@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 
-// Плавающий полупрозрачный док. Всё берётся из config.json (Config.dock).
+// Плавающий полупрозрачный док. Содержимое — config.dock.items (меняется в настройках перетаскиванием).
 PanelWindow {
     id: win
     readonly property var d: Config.dock
@@ -39,51 +39,75 @@ PanelWindow {
                 size: d.size
                 onClicked: Ui.toggle("hub")
             }
-            Item {
-                width: 1
-                height: d.size
-                Rectangle { anchors.centerIn: parent; width: 1; height: parent.height * 0.5; color: Theme.outlineVariant }
-            }
             Repeater {
-                model: d.pinned
-                DockApp {
+                model: d.items
+                Loader {
+                    id: ld
                     required property string modelData
-                    appId: modelData
-                    size: d.size
+                    visible: item ? item.ok !== false : false
+                    sourceComponent: modelData === "sep" ? sepC
+                                   : modelData === "tray" ? trayC
+                                   : modelData === "layout" ? layoutC
+                                   : modelData === "clock" ? clockC
+                                   : modelData.startsWith("app:") ? appC : null
                 }
             }
-            Tray {
-                visible: d.showTray && count > 0
-                window: win
-                size: d.size
-            }
+        }
+    }
+
+    Component {
+        id: sepC
+        Item {
+            width: 1
+            height: d.size
+            Rectangle { anchors.centerIn: parent; width: 1; height: parent.height * 0.5; color: Theme.outlineVariant }
+        }
+    }
+    Component {
+        id: appC
+        DockApp {
+            appId: parent.modelData.slice(4)
+            size: d.size
+        }
+    }
+    Component {
+        id: trayC
+        Tray {
+            readonly property bool ok: count > 0
+            window: win
+            size: d.size
+        }
+    }
+    Component {
+        id: layoutC
+        Text {
+            readonly property bool ok: Kbd.layout !== ""
+            height: d.size
+            verticalAlignment: Text.AlignVCenter
+            text: Kbd.layout
+            color: Theme.fgDim
+            font.pixelSize: 13
+            font.bold: true
+        }
+    }
+    Component {
+        id: clockC
+        Column {
+            height: d.size
+            topPadding: (d.size - implicitHeight) / 2
+            leftPadding: 4
+            rightPadding: 8
             Text {
-                visible: d.showLayout && Kbd.layout !== ""
-                height: d.size
-                verticalAlignment: Text.AlignVCenter
-                text: Kbd.layout
-                color: Theme.fgDim
+                text: Qt.formatTime(clock.date, d.showSeconds ? "HH:mm:ss" : d.clockFormat)
+                color: Theme.fg
                 font.pixelSize: 13
                 font.bold: true
             }
-            Column {
-                visible: d.showClock
-                height: d.size
-                topPadding: (d.size - implicitHeight) / 2
-                leftPadding: 4
-                rightPadding: 8
-                Text {
-                    text: Qt.formatTime(clock.date, d.showSeconds ? "HH:mm:ss" : d.clockFormat)
-                    color: Theme.fg
-                    font.pixelSize: 13
-                    font.bold: true
-                }
-                Text {
-                    visible: d.showDate
-                    text: Qt.formatDate(clock.date, "dd.MM.yyyy")
-                    color: Theme.fgDim
-                    font.pixelSize: 11
-                }
+            Text {
+                visible: d.showDate
+                text: Qt.formatDate(clock.date, "dd.MM.yyyy")
+                color: Theme.fgDim
+                font.pixelSize: 11
             }
         }
     }

@@ -4,25 +4,20 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.Pam
 
-// Экран блокировки: ext-session-lock (WlSessionLock) + PAM, как у serpantinum, но проще.
+// Экран блокировки: ext-session-lock (WlSessionLock) + PAM (сервис login).
 // IPC: qs -c aster ipc call lock activate
-//
-// Безопасность на время тестов: lock.testMode = true -> экран сам разблокируется через
-// lock.testSeconds секунд (на экране плашка TEST MODE). Выключи в config.json, когда убедишься,
-// что пароль принимается. Esc НИЧЕГО не разблокирует (только очищает поле).
+// Esc только очищает поле. Если шелл упадёт во время блокировки — см. hypr/README.md (аварийный выход из TTY).
 Scope {
     id: root
     property string status: ""
     property bool busy: false
     property string pending: ""
-    property int left: Config.lock.testSeconds
 
     function activate() {
         if (sl.locked) return
         status = ""
         busy = false
         pending = ""
-        left = Config.lock.testSeconds
         sl.locked = true
     }
 
@@ -48,16 +43,6 @@ Scope {
         }
     }
 
-    Timer {
-        interval: 1000
-        repeat: true
-        running: sl.locked && Config.lock.testMode
-        onTriggered: {
-            root.left--
-            if (root.left <= 0) sl.locked = false
-        }
-    }
-
     WlSessionLock {
         id: sl
         locked: false
@@ -68,51 +53,51 @@ Scope {
 
                 SystemClock { id: clk; precision: SystemClock.Minutes }
 
-                Text {
-                    visible: Config.lock.testMode
-                    anchors.top: parent.top
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.topMargin: 24
-                    text: "TEST MODE — разблокируется через " + root.left + " с"
-                    color: Theme.fgOnError
-                    font.pixelSize: 14
-                    font.bold: true
-                    padding: 8
-                    Rectangle { z: -1; anchors.fill: parent; radius: 12; color: Theme.error }
-                }
-
                 Column {
                     anchors.centerIn: parent
-                    spacing: 14
-                    Flower { anchors.horizontalCenter: parent.horizontalCenter; size: 40 }
+                    spacing: 6
+
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: Qt.formatTime(clk.date, "HH:mm")
                         color: Theme.fg
-                        font.pixelSize: 72
+                        font.pixelSize: 96
                         font.bold: true
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: Config.user
+                        text: Qt.formatDate(clk.date, "dddd, d MMMM")
                         color: Theme.fgDim
-                        font.pixelSize: 16
+                        font.pixelSize: 18
                     }
+                    Item { width: 1; height: 28 }
+                    Avatar { anchors.horizontalCenter: parent.horizontalCenter; size: 88 }
+                    Item { width: 1; height: 8 }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: Config.user
+                        color: Theme.fg
+                        font.pixelSize: 18
+                        font.bold: true
+                    }
+                    Item { width: 1; height: 8 }
+
                     Rectangle {
+                        id: field
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: 300
                         height: 48
                         radius: 24
                         color: Theme.surfaceContainer
                         border.width: 1
-                        border.color: root.status !== "" ? Theme.error : Qt.alpha(Theme.primary, 0.5)
+                        border.color: root.status !== "" ? Theme.error : Qt.alpha(Theme.primary, input.activeFocus ? 0.7 : 0.35)
                         opacity: root.busy ? 0.6 : 1
 
                         TextInput {
                             id: input
                             anchors.fill: parent
-                            anchors.leftMargin: 20
-                            anchors.rightMargin: 20
+                            anchors.leftMargin: 22
+                            anchors.rightMargin: 22
                             verticalAlignment: TextInput.AlignVCenter
                             echoMode: TextInput.Password
                             passwordCharacter: "•"
@@ -133,14 +118,22 @@ Scope {
                             }
                             Connections {
                                 target: root
-                                function onStatusChanged() { if (root.status !== "") input.text = "" }
+                                function onStatusChanged() { if (root.status !== "") { input.text = ""; shake.restart() } }
                             }
+                        }
+                        SequentialAnimation {
+                            id: shake
+                            NumberAnimation { target: field; property: "anchors.horizontalCenterOffset"; to: -12; duration: 50 }
+                            NumberAnimation { target: field; property: "anchors.horizontalCenterOffset"; to: 12; duration: 80 }
+                            NumberAnimation { target: field; property: "anchors.horizontalCenterOffset"; to: -8; duration: 70 }
+                            NumberAnimation { target: field; property: "anchors.horizontalCenterOffset"; to: 0; duration: 50 }
                         }
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: root.status
-                        color: Theme.error
+                        height: 20
+                        text: root.busy ? "Проверяю…" : root.status
+                        color: root.busy ? Theme.fgDim : Theme.error
                         font.pixelSize: 13
                     }
                 }
