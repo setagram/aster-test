@@ -1204,7 +1204,7 @@ def s_sys_prepare(c):
     """Временный sudo без пароля (для AUR-помощника и flatpak), multilib для Steam, базовые утилиты."""
     c.write(TMP_SUDO, "%s ALL=(ALL) NOPASSWD: ALL\n" % c.user, mode=0o440)
     names = {s.name for s in c.cfg.software}
-    need_aur = bool(c.cfg.comp.aur) or any(s.src == "aur" for s in c.cfg.software)
+    need_aur = bool(c.cfg.comp.aur) or any(s.src == "aur" for s in c.cfg.software) or c.cfg.shell in AUR_SHELLS
     base = []
     if need_aur:
         base += ["base-devel", "git"]
@@ -1278,8 +1278,44 @@ def s_aster_update(c):
         raise
 
 
+# Шеллы из AUR: пакеты и команда автозапуска (по документации проектов; на реальной системе не проверено)
+AUR_SHELLS = {
+    "Noctalia Shell": (["noctalia-shell"], "qs -c noctalia-shell", "noctalia"),
+    "Caelestia": (["caelestia-shell", "caelestia-cli"], "caelestia shell -d", "caelestia"),
+}
+
+
 def s_shell_stub(c):
-    c.r.say("warn", "шелл «%s»: автоматическая установка появится в следующей версии (заглушка)" % c.cfg.shell)
+    """Noctalia / Caelestia — через AUR; Serpantinum — клонирование и памятка (у него свой интерактивный установщик)."""
+    name = c.cfg.shell
+    try:
+        if name == "Serpantinum":
+            pacman_install(c, ["git", "quickshell"])
+            c.as_user("bash", "-c",
+                      "set -e; d=$HOME/serpantinum; [ -d $d/.git ] || git clone --depth 1 "
+                      "https://github.com/ilyamiro/serpantinum $d")
+            c.r.write(c.path(c.home + "/aster-first-run.sh"),
+                      "#!/bin/bash\n# Serpantinum склонирован в ~/serpantinum. У него свой интерактивный установщик —\n"
+                      "# запустите его из этой папки и следуйте README (там же выбор телеметрии: по умолчанию она включена).\n"
+                      "cd ~/serpantinum && ls && less README.md\n")
+            c.chroot("chown", "%s:%s" % (c.user, c.user), c.home + "/aster-first-run.sh", check=False)
+            c.r.say("warn", "Serpantinum склонирован в ~/serpantinum — запустите его установщик сами (см. ~/aster-first-run.sh)")
+            return
+        pk, cmd, mod = AUR_SHELLS[name]
+        c.as_user(c.cfg.aur_helper, "-S", "--noconfirm", "--needed", *pk)
+        if c.cfg.comp.name == "Hyprland":
+            lua = ('hl.on("hyprland.start", function() hl.exec_cmd("%s") end)\n' % cmd)
+            c.r.write(c.path(c.home + "/.config/hypr/%s.lua" % mod), lua)
+            c.as_user("bash", "-c",
+                      'd="$HOME/.config/hypr"; chown -R $(id -u):$(id -g) "$d"; '
+                      'if [ -f "$d/hyprland.lua" ] && ! grep -q \'require("%(m)s")\' "$d/hyprland.lua"; then '
+                      'cp "$d/hyprland.lua" "$d/hyprland.lua.%(m)s-bak"; printf \'\\nrequire("%(m)s")\\n\' >> "$d/hyprland.lua"; fi' % {"m": mod})
+            c.r.say("ok", "автозапуск добавлен: %s (копия hyprland.lua.%s-bak)" % (cmd, mod))
+        else:
+            c.r.say("warn", "добавьте в автозапуск композитора вручную: %s" % cmd)
+    except StepError:
+        c.failed.append((name, "%s -S %s" % (c.cfg.aur_helper, " ".join(AUR_SHELLS.get(name, ([name],))[0]))))
+        raise
 
 
 def s_finish(c):
@@ -1316,7 +1352,7 @@ def build_system_steps(cfg):
     post = [Step("Подготовка (sudo, flatpak, multilib)", s_sys_prepare)]
     if cfg.comp.pkgs:
         post.append(Step("Окружение: %s" % cfg.comp.name, s_sys_comp, fatal=False))
-    if cfg.comp.aur or any(s.src == "aur" for s in cfg.software):
+    if cfg.comp.aur or any(s.src == "aur" for s in cfg.software) or cfg.shell in AUR_SHELLS:
         post.append(Step("AUR-помощник: %s" % cfg.aur_helper, s_sys_aur_helper, fatal=False))
     if cfg.comp.aur:
         post.append(Step("Окружение: %s (AUR)" % cfg.comp.name, s_comp_aur, fatal=False))
@@ -1358,7 +1394,7 @@ def build_steps(cfg):
     if cfg.comp.aur:
         post.append(Step("Окружение: %s (AUR)" % cfg.comp.name, s_comp_aur, fatal=False))
     if cfg.shell and cfg.shell != "Без шелла" and cfg.comp.qs:
-        post.append(Step("Шелл: %s" % cfg.shell, s_shell_stub, fatal=False))
+        post.append(Step("Шелл: %s" % cfg.shell, s_aster_shell if cfg.shell.startswith("Aster") else s_shell_stub, fatal=False))
     for s in cfg.software:
         post.append(Step("Программа: %s" % s.name, make_item_step(s), fatal=False))
     post.append(Step("Завершение", s_finish, fatal=False))
