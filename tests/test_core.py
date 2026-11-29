@@ -229,6 +229,46 @@ class Parsing(unittest.TestCase):
         finally:
             os.environ["PATH"] = old
 
+    def test_shrink_commands_dry(self):
+        """Порядок и параметры команд сжатия: проба → пробный прогон → ntfsresize → sgdisk с тем же началом/типом."""
+        d = core.fake_disks(True, False)[0]
+        w = core.windows_part(d)
+        d2, sp = core.project_shrink(d, w, 60 * core.GiB)
+        self.assertEqual(sp.new_size % core.MiB, 0)
+        plan = core.plan_free(d2, "grub", sp)
+        cfg = core.Config(plan, [("u", "p")], "r", core.COMPOSITORS[0], "", [], "yay", "UTC")
+        lines = []
+        r = core.Runner("dry", on_line=lambda lvl, t: lines.append(t), log_path=os.devnull)
+        core.s_shrink(core.Ctx(r, cfg))
+        cmds = [l for l in lines if l.startswith("$ ")]
+        names = [c.split()[1] for c in cmds]
+        self.assertEqual(names[:1], ["sgdisk"])        # сначала копия таблицы
+        i_probe = next(i for i, c in enumerate(cmds) if "ntfs-3g.probe" in c)
+        i_sim = next(i for i, c in enumerate(cmds) if "ntfsresize --no-action" in c)
+        i_real = next(i for i, c in enumerate(cmds) if "ntfsresize --no-progress-bar --size" in c)
+        i_tab = next(i for i, c in enumerate(cmds) if "sgdisk -d 3 -n 3:" in c)
+        self.assertTrue(i_probe < i_sim < i_real < i_tab, cmds)
+        self.assertIn("-t 3:", cmds[i_tab])
+        self.assertIn("-u 3:", cmds[i_tab])
+        # раздел Arch создаётся ровно с начала освободившегося места, а не «с наибольшего свободного»
+        part_cmds = []
+        r2 = core.Runner("dry", on_line=lambda lvl, t: part_cmds.append(t), log_path=os.devnull)
+        core.s_partition(core.Ctx(r2, cfg))
+        self.assertTrue(any(("-n 5:%d:0" % (plan.start_b // d.ss)) in c for c in part_cmds), part_cmds)
+
+    def test_shrink_steps_order(self):
+        d = core.fake_disks(True, False)[0]
+        w = core.windows_part(d)
+        d2, sp = core.project_shrink(d, w, 40 * core.GiB)
+        cfg = core.Config(core.plan_free(d2, "grub", sp), [("u", "p")], "r", core.COMPOSITORS[0], "", [], "yay", "UTC")
+        names = [s.title for s in core.build_steps(cfg)[0]]
+        self.assertEqual(names[:3], ["Проверка системы", "Сжатие раздела Windows", "Разметка диска"])
+
+    def test_no_shrink_without_request(self):
+        d = core.fake_disks(True, True)[0]
+        cfg = core.Config(core.plan_free(d, "grub"), [("u", "p")], "r", core.COMPOSITORS[0], "", [], "yay", "UTC")
+        self.assertNotIn("Сжатие раздела Windows", [s.title for s in core.build_steps(cfg)[0]])
+
 
 if __name__ == "__main__":
     unittest.main()

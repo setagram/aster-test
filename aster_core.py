@@ -14,7 +14,8 @@ import subprocess
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass, field
+import copy
+from dataclasses import dataclass, field, replace
 
 MNT = "/mnt"
 MiB = 1 << 20
@@ -238,6 +239,7 @@ class Disk:
     live: bool = False       # с него загружена live-система или он смонтирован
     free_unknown: bool = False
     removable: bool = False
+    ss: int = 512            # размер логического сектора
 
     @property
     def dev(self):
@@ -335,7 +337,8 @@ def build_disk(blk, parted_text):
             kids[int(m.group(1))] = c
     mps = _all_mounts(blk)
     d.live = any(m.startswith("/run/archiso") or m in ("/", "/boot", "/mnt") for m in mps)
-    pt, _, rows = parse_parted(parted_text) if parted_text else ("", 512, [])
+    pt, ss, rows = parse_parted(parted_text) if parted_text else ("", 512, [])
+    d.ss = ss or 512
     d.pt = pt or (blk.get("pttype") or "")
     if not rows and kids:                       # parted недоступен (нет root): только то, что знает lsblk
         for n, c in sorted(kids.items()):
@@ -397,6 +400,8 @@ class DiskPlan:
     format_esp: bool = False
     new_num: int = 0             # для free: номер создаваемого раздела
     windows: bool = False        # рядом остаётся Windows
+    shrink: object = None        # ShrinkPlan: сначала сжать раздел Windows
+    start_b: int = 0             # начало нового раздела (байты), если известно точно
 
     def after_rows(self):
         d = self.disk
@@ -427,11 +432,198 @@ class DiskPlan:
         d = self.disk
         if self.mode == "wipe":
             return "весь диск %s будет очищен (EFI 1 GB + корень)" % d.dev
+        if self.mode == "free" and self.shrink:
+            return "dualboot: Windows (%s) будет сжат на %.0f GB, Arch — в освободившееся место на %s" % (
+                os.path.basename(self.shrink.part_path), self.shrink.give / GiB, d.dev)
         if self.mode == "free":
             f = d.biggest_free()
             return "dualboot: Arch в свободное место на %s (%.0f GB), Windows не затрагивается" % (d.dev, f.size / GiB)
         return "вручную: корень %s (будет отформатирован), EFI %s" % (os.path.basename(self.root),
                                                                      os.path.basename(self.esp))
+
+
+# ══════════════════════════════════════════════════════════════════════
+#  Сжатие раздела Windows (NTFS)
+# ══════════════════════════════════════════════════════════════════════
+@dataclass
+class ShrinkPlan:
+    disk_path: str
+    part_path: str
+    part_num: int
+    start: int          # начало раздела, байты
+    old_size: int
+    new_size: int       # байты, кратно 1 MiB
+    ss: int = 512       # логический сектор диска
+
+    @property
+    def give(self):
+        return self.old_size - self.new_size
+
+
+@dataclass
+class Check:
+    label: str
+    state: str          # ok | bad | warn | info
+    detail: str = ""
+    blocking: bool = False
+
+
+@dataclass
+class ShrinkInfo:
+    part: object = None
+    min_size: int = 0           # меньше этого NTFS сжать нельзя (занято + служебное)
+    max_give: int = 0           # сколько можно отдать Linux с запасом
+    checks: list = field(default_factory=list)
+
+    @property
+    def blocked(self):
+        return any(c.blocking and c.state == "bad" for c in self.checks)
+
+
+def windows_part(disk):
+    wins = [p for p in disk.parts if p.kind == "win" and p.path]
+    return max(wins, key=lambda p: p.size) if wins else None
+
+
+def _cap(cmd, timeout=90):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout or "") + (r.stderr or "")
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+
+
+def shrink_margin(vol):
+    """Запас внутри Windows после сжатия: ей нужно место для обновлений, файла подкачки и т.п."""
+    return max(8 * GiB, vol // 10)
+
+
+def shrink_probe(disk, part, mode):
+    """Проверки перед сжатием NTFS. Только чтение. mode: real | dry | demo."""
+    info = ShrinkInfo(part=part)
+    vol = part.size
+    ck = info.checks
+    if mode == "demo":
+        time.sleep(1.2)
+        info.min_size = int(vol * 0.38)
+        ck += [Check("Раздел не зашифрован BitLocker", "ok"),
+               Check("Windows выключен полностью (не гибернация / быстрый запуск)", "ok"),
+               Check("Файловая система NTFS целая", "ok"),
+               Check("Есть что отдать: свободно в Windows ~%.0f GB" % ((vol - info.min_size) / GiB), "ok")]
+        info.max_give = max(0, (vol - info.min_size - shrink_margin(vol)) // GiB * GiB)
+        return info
+
+    if part.fs == "BitLocker":
+        ck.append(Check("Раздел зашифрован BitLocker", "bad",
+                        "Автоматически сжать нельзя. Снимите шифрование в Windows (Управление BitLocker → Отключить) "
+                        "или сожмите раздел там.", True))
+        return info
+    ck.append(Check("Раздел не зашифрован BitLocker", "ok"))
+
+    if not shutil.which("ntfsresize") and mode == "real":
+        _cap(["pacman", "-Sy", "--noconfirm", "ntfs-3g"], timeout=300)
+    if not shutil.which("ntfsresize") or not shutil.which("ntfs-3g.probe"):
+        ck.append(Check("Утилиты ntfsresize / ntfs-3g.probe", "bad" if mode == "real" else "warn",
+                        "Не найдены (пакет ntfs-3g) и не удалось поставить." if mode == "real" else
+                        "Не найдены — в dry-run проверки пропущены.", mode == "real"))
+        return info
+    if hasattr(os, "geteuid") and os.geteuid() != 0:
+        ck.append(Check("Проверка раздела", "warn", "Нужен root — проверки пропущены.", mode == "real"))
+        return info
+
+    rc, out = _cap(["ntfs-3g.probe", "--readwrite", part.path])
+    if rc == 0:
+        ck.append(Check("Windows выключен полностью (не гибернация / быстрый запуск)", "ok"))
+    else:
+        ck.append(Check("Windows оставил раздел в небезопасном состоянии", "bad",
+                        "Скорее всего включён быстрый запуск или Windows «спит». Загрузитесь в Windows, выполните в "
+                        "командной строке от администратора: powercfg /h off, затем выключите ПК через «Завершение "
+                        "работы» (Shift+Завершение работы). Либо нужна проверка диска: chkdsk C: /f. (код %d)" % rc,
+                        True))
+        return info
+
+    rc, out = _cap(["ntfsresize", "--info", "--no-progress-bar", part.path])
+    m = re.search(r"resize at (\d+) bytes", out)
+    if rc != 0 or not m:
+        ck.append(Check("Файловая система NTFS целая", "bad",
+                        "ntfsresize не смог её прочитать: %s" % (out.strip().splitlines() or ["?"])[-1][:100], True))
+        return info
+    ck.append(Check("Файловая система NTFS целая", "ok"))
+    info.min_size = int(m.group(1))
+    info.max_give = max(0, (vol - info.min_size - shrink_margin(vol)) // GiB * GiB)
+    if info.max_give < MIN_ROOT:
+        ck.append(Check("Есть что отдать", "bad",
+                        "В Windows занято почти всё: безопасно освободить можно только ~%.0f GB (нужно ≥ %d GB). "
+                        "Удалите ненужное в Windows или сотрите диск целиком." % (info.max_give / GiB, MIN_ROOT // GiB),
+                        True))
+    else:
+        ck.append(Check("Есть что отдать: свободно в Windows ~%.0f GB" % ((vol - info.min_size) / GiB), "ok"))
+    return info
+
+
+def project_shrink(disk, part, give):
+    """Что получится после сжатия: (новый Disk, ShrinkPlan). Исходный disk не меняется."""
+    new_size = (part.size - give) // MiB * MiB
+    d2 = copy.deepcopy(disk)
+    parts = []
+    for p in d2.parts:
+        parts.append(p)
+        if p.path == part.path:
+            real_give = part.size - new_size
+            p.size = new_size
+            p.end = p.start + new_size
+            parts.append(Part(kind="free", start=p.end, end=p.end + real_give, size=real_give))
+    d2.parts = parts
+    sp = ShrinkPlan(disk_path=disk.path, part_path=part.path, part_num=part.num, start=part.start,
+                    old_size=part.size, new_size=new_size, ss=disk.ss)
+    return d2, sp
+
+
+def s_shrink(c):
+    sp = c.cfg.plan.shrink
+    dev, disk = sp.part_path, sp.disk_path
+    c.r.say("warn", "сжимаю Windows (%s): %.0f → %.0f GB" % (os.path.basename(dev), sp.old_size / GiB,
+                                                           sp.new_size / GiB))
+    if c.r.mode == "real" and not shutil.which("ntfsresize"):
+        c.sh("pacman", "-Sy", "--noconfirm", "ntfs-3g", retries=3)
+    backup = "/tmp/aster-gpt-backup-%s.bin" % os.path.basename(disk)
+    c.sh("sgdisk", "--backup=" + backup, disk)
+    c.r.say("ok", "копия таблицы разделов: %s (восстановить: sgdisk --load-backup)" % backup)
+
+    rc, _ = c.sh("ntfs-3g.probe", "--readwrite", dev, check=False)
+    if rc != 0:
+        raise StepError("Windows оставил раздел в небезопасном состоянии (быстрый запуск / гибернация / нужна проверка "
+                        "диска). Загрузитесь в Windows, отключите быстрый запуск (powercfg /h off), выключите через "
+                        "«Завершение работы» и запустите установщик снова. Ничего не изменено.")
+    c.sh("ntfsresize", "--no-action", "--no-progress-bar", "--size", str(sp.new_size), dev)
+    c.r.say("ok", "пробный прогон прошёл — сжимаю по-настоящему (это может занять несколько минут)")
+    c.sh("ntfsresize", "--no-progress-bar", "--size", str(sp.new_size), dev, input="y\n")
+
+    # таблица разделов: тот же раздел с тем же началом, типом, GUID и именем, но короче
+    _, out = c.sh("sgdisk", "-i", str(sp.part_num), disk, capture=True, ro=True, check=False)
+
+    def grab(rx, default):
+        m = re.search(rx, out or "")
+        return m.group(1).strip() if m else default
+    if c.r.mode == "real" and not re.search(r"Partition unique GUID", out or ""):
+        raise StepError("не удалось прочитать параметры раздела %s (файловая система уже сжата; ничего страшного, "
+                        "Windows продолжит работать — повторите установку)" % dev)
+    type_guid = grab(r"Partition GUID code: ([0-9A-Fa-f-]+)", "0700")
+    uniq = grab(r"Partition unique GUID: ([0-9A-Fa-f-]+)", "UNIQUE-GUID")
+    name = grab(r"Partition name: '(.*)'", "")
+    flags = int(grab(r"Attribute flags: ([0-9A-Fa-f]+)", "0"), 16)
+    first = sp.start // sp.ss
+    last = first + sp.new_size // sp.ss - 1
+    n = str(sp.part_num)
+    cmd = ["sgdisk", "-d", n, "-n", "%s:%d:%d" % (n, first, last), "-t", "%s:%s" % (n, type_guid),
+           "-u", "%s:%s" % (n, uniq), "-c", "%s:%s" % (n, name)]
+    for bit in range(64):
+        if flags >> bit & 1:
+            cmd += ["-A", "%s:set:%d" % (n, bit)]
+    c.sh(*cmd, disk)
+    c.sh("partprobe", disk, check=False)
+    c.sh("udevadm", "settle", check=False)
+    c.r.say("ok", "Windows сжат, данные на месте. При первой загрузке Windows может предложить проверку диска — это нормально.")
 
 
 def next_free_num(disk):
@@ -447,7 +639,7 @@ def plan_wipe(disk, boot):
                     format_esp=True)
 
 
-def plan_free(disk, boot):
+def plan_free(disk, boot, shrink=None):
     if disk.pt != "gpt":
         raise ValueError("Нужна таблица разделов GPT (на диске %s)" % (disk.pt or "её нет"))
     if not disk.esp:
@@ -456,7 +648,8 @@ def plan_free(disk, boot):
         raise ValueError("Свободного места меньше %d GB" % (MIN_ROOT // GiB))
     n = next_free_num(disk)
     return DiskPlan("free", disk, boot, root=part_path(disk.path, n), esp=disk.esp.path, new_num=n,
-                    windows=disk.has_windows)
+                    windows=disk.has_windows, shrink=shrink,
+                    start_b=disk.biggest_free().start if shrink else 0)
 
 
 def plan_manual(disk, boot, root, esp):
@@ -786,7 +979,8 @@ def s_partition(c):
         c.sh("sgdisk", "-n", "2:0:0", "-t", "2:8300", "-c", "2:Aster-root", d)
     elif p.mode == "free":
         n = p.new_num
-        c.sh("sgdisk", "-n", "%d:0:0" % n, "-t", "%d:8300" % n, "-c", "%d:Aster-root" % n, d)
+        start = "%d" % (p.start_b // p.disk.ss) if p.start_b else "0"
+        c.sh("sgdisk", "-n", "%d:%s:0" % (n, start), "-t", "%d:8300" % n, "-c", "%d:Aster-root" % n, d)
         c.r.say("ok", "Windows и его разделы не затронуты")
     else:
         c.r.say("ok", "разметка выполнена вручную — используем %s" % p.root)
@@ -1105,6 +1299,13 @@ def s_finish(c):
             shutil.copy(LOG_PATH, MNT + "/var/log/aster-install.log")
         except OSError:
             pass
+    if c.r.mode == "real":
+        for f in os.listdir("/tmp"):
+            if f.startswith("aster-gpt-backup-"):
+                try:
+                    shutil.copy("/tmp/" + f, MNT + "/root/" + f)
+                except OSError:
+                    pass
     c.sh("sync", check=False)
     c.sh("umount", "-R", MNT, check=False)
     c.r.say("ok", "система размонтирована, можно перезагружаться")
@@ -1141,6 +1342,7 @@ def build_steps(cfg):
     p = cfg.plan
     base = [
         Step("Проверка системы", s_preflight),
+    ] + ([Step("Сжатие раздела Windows", s_shrink)] if p.shrink else []) + [
         Step("Разметка диска", s_partition),
         Step("Файловые системы", s_format),
         Step("Монтирование", s_mount),
@@ -1213,14 +1415,22 @@ def is_live_iso():
     return os.path.isdir("/run/archiso")
 
 
-def fake_disks(windows=True):
+def fake_disks(windows=True, free=True):
     d = Disk("/dev/nvme0n1", "Demo NVMe 512GB", 512 * GiB, "gpt")
     if windows:
-        d.parts = [Part("/dev/nvme0n1p1", 1, 1 * MiB, 261 * MiB, int(0.26 * GiB), "vfat", "", PT_ESP, "esp"),
-                   Part("/dev/nvme0n1p2", 2, 0, 0, int(0.016 * GiB), "", "", PT_MSR, "msr"),
-                   Part("/dev/nvme0n1p3", 3, 0, 0, 238 * GiB, "ntfs", "Windows", PT_BASIC, "win"),
-                   Part("/dev/nvme0n1p4", 4, 0, 0, 1 * GiB, "ntfs", "", PT_WINRE, "rec"),
-                   Part("", 0, 0, 0, int(272.7 * GiB), "", "", "", "free")]
+        def seq(specs):
+            pos, out = 1 * MiB, []
+            for path, num, size, fs, label, pt, kind in specs:
+                out.append(Part(path, num, pos, pos + size, size, fs, label, pt, kind))
+                pos += size
+            return out, pos
+        specs = [("/dev/nvme0n1p1", 1, int(0.26 * GiB), "vfat", "", PT_ESP, "esp"),
+                 ("/dev/nvme0n1p2", 2, int(0.016 * GiB), "", "", PT_MSR, "msr"),
+                 ("/dev/nvme0n1p3", 3, (238 if free else 510) * GiB, "ntfs", "Windows", PT_BASIC, "win"),
+                 ("/dev/nvme0n1p4", 4, 1 * GiB, "ntfs", "", PT_WINRE, "rec")]
+        d.parts, pos = seq(specs)
+        if free:
+            d.parts.append(Part("", 0, pos, d.size, int(272.7 * GiB), "", "", "", "free"))
     else:
         d.parts = [Part("", 0, 0, 0, 511 * GiB, "", "", "", "free")]
     return [d]

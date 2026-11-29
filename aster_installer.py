@@ -275,8 +275,8 @@ def draw_legend(g, x, y, parts, limit=6):
 
 # ── система: диски, режим, часовой пояс ──────────────────────────────
 class Sys:
-    def __init__(self, mode, windows=True, system=False):
-        self.mode, self.windows, self.system = mode, windows, system
+    def __init__(self, mode, windows=True, system=False, free=True):
+        self.mode, self.windows, self.system, self.free = mode, windows, system, free
         self.disks, self.ready, self.error, self.tz = [], False, "", "UTC"
         self.update = "none"       # none | current | available | unknown
         self.problems = core.problems(mode, system)
@@ -288,7 +288,7 @@ class Sys:
         try:
             if self.mode == "demo":
                 time.sleep(0.2)
-                self.disks = core.fake_disks(self.windows)
+                self.disks = core.fake_disks(self.windows, self.free)
                 self.tz = "Europe/Moscow"
             elif self.system:
                 self.tz = "—"
@@ -543,16 +543,26 @@ class Disks(Screen):
     title = "Разметка дисков"
     BACK = {"scan": None, "nodisk": None, "disk": None, "mode": "disk", "dual": "mode", "nofree": "mode",
             "nodual": "mode", "manual": "mode", "pick_root": "manual", "pick_esp": "pick_root",
-            "boot": "mode", "plan": "boot", "c1": "plan", "c2": "c1", "c3": "c2"}
+            "boot": "mode", "plan": "boot", "c1": "plan", "c2": "c1", "c3": "c2",
+            "sh_scan": "nofree", "sh_plan": "nofree", "sh_check": "sh_plan", "sh_choice": "sh_check",
+            "sh_manual": "sh_choice", "sh_confirm": "sh_choice"}
 
     def enter(self, app, t):
         self.t0, self.phase, self.sel, self.buf, self.err = t, "scan", 0, "", ""
         self.disk, self.kind, self.boot, self.plan = None, "wipe", "grub", None
         self.root = self.esp = ""
         self.t_ready = None
+        self.orig = self.shrink = self.info = self.th = None
+        self.give, self.checked = 0, [False, False]
 
     def hints(self, app):
         p = self.phase
+        if p == "sh_plan":
+            return [("←/→", "±5 GB"), ("↑/↓", "±1 GB"), ("Enter", "дальше"), ("Esc", "назад")]
+        if p == "sh_check":
+            return [("↑/↓", "выбор"), ("Space", "отметить"), ("Enter", "дальше"), ("Esc", "назад")]
+        if p == "sh_choice":
+            return [("↑/↓", "выбор"), ("Enter", "выбрать"), ("Esc", "назад")]
         if p == "scan":
             return [("Esc", "назад")]
         if p in ("disk", "mode", "boot", "pick_root", "pick_esp"):
@@ -576,7 +586,22 @@ class Disks(Screen):
         return y
 
     def goto(self, ph, sel=0):
+        if ph in ("mode", "disk") and self.shrink is not None:      # отказались от сжатия — вернуть исходный диск
+            self.disk, self.shrink = self.orig, None
+        if ph == "sh_scan":
+            self.th, self.info = None, None
         self.phase, self.sel, self.buf, self.err = ph, sel, "", ""
+
+    def win(self):
+        return core.windows_part(self.orig or self.disk)
+
+    @staticmethod
+    def move(k, sel, n):
+        if k in ("left", "up", "btab"):
+            return (sel - 1) % n
+        if k in ("right", "down", "tab"):
+            return (sel + 1) % n
+        return sel
 
     def candidates(self, kinds):
         return [p for p in self.disk.parts if p.kind in kinds and p.path and p.size >= (
@@ -651,12 +676,101 @@ class Disks(Screen):
             draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1, ["Нет", "Да"], self.sel)
         elif p in ("nofree", "nodual"):
             y = self.head(g, r, "Windows найден, но рядом поставить Arch нельзя", WARN)
-            why = ("Свободного места меньше %d GB. Сожмите раздел Windows в «Управлении дисками» (инструкция в "
-                   "README), перезапустите установщик — или сотрите весь диск."
+            why = ("Свободного места меньше %d GB. Я могу освободить его сам: проверю раздел Windows, покажу схему и "
+                   "аккуратно сожму его (данные не удаляются). Либо сожмите сами в Windows, либо сотрите весь диск."
                    % (core.MIN_ROOT // core.GiB)) if p == "nofree" else (
                 "На диске таблица разделов %s, а dualboot в v1 работает только с GPT/UEFI." % (d.pt or "MBR"))
             self.note(g, r, y, why)
-            draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1, ["Назад", "Стереть весь диск"], self.sel)
+            draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1,
+                         ["Назад", "Освободить место", "Стереть весь диск"] if p == "nofree"
+                         else ["Назад", "Стереть весь диск"], self.sel)
+        elif p == "sh_scan":
+            wp = self.win()
+            y = self.head(g, r, "Проверяю раздел Windows (%s)…" % wp.dev)
+            g.put(r.cx, y, spinner(t), ACCENT)
+            g.put(r.cx + 2, y, "ntfs-3g.probe, ntfsresize --info — только чтение, ничего не меняется", TEXT)
+            if self.th is None:
+                def work(disk=self.orig, part=wp, mode=app.sys.mode):
+                    self.info = core.shrink_probe(disk, part, mode)
+                self.th = threading.Thread(target=work, daemon=True)
+                self.th.start()
+            elif self.info is not None:
+                i = self.info
+                self.give = max(core.MIN_ROOT, min(i.max_give, 50 * core.GiB))
+                self.goto("sh_check" if i.blocked or i.max_give < core.MIN_ROOT else "sh_plan")
+        elif p == "sh_plan":
+            wp, i = self.win(), self.info
+            self.give = max(core.MIN_ROOT, min(self.give, i.max_give))
+            y = self.head(g, r, "Сколько места отдать Arch? В Windows (%s) занято ~%.0f из %.0f GB." %
+                          (wp.dev, i.min_size / core.GiB, wp.size / core.GiB))
+            g.put(r.cx, y, "Сейчас", DIM)
+            draw_diskbar(g, r.cx, y + 1, r.cw, self.orig.rows())
+            d2, _sp = core.project_shrink(self.orig, wp, self.give)
+            g.put(r.cx, y + 5, "После", DIM)
+            draw_diskbar(g, r.cx, y + 6, r.cw, d2.rows())
+            y += 10
+            g.put(r.cx, y, "Arch Linux:", TEXT)
+            g.put(r.cx + 13, y, "◀ %d GB ▶" % (self.give // core.GiB), ACCENT, bold=True)
+            g.put(r.cx + 28, y, "Windows останется: %.0f GB" % ((wp.size - self.give) / core.GiB), TEXT)
+            self.note(g, r, y + 1, "от %d до %d GB. Для рабочего стола и игр удобно 50–100 GB." %
+                      (core.MIN_ROOT // core.GiB, i.max_give // core.GiB))
+        elif p == "sh_check":
+            i = self.info
+            y = self.head(g, r, "Проверка перед сжатием Windows")
+            for c in i.checks:
+                sym, col = {"ok": ("✓", OK), "bad": ("✗", ERR), "warn": ("!", WARN), "info": ("•", DIM)}[c.state]
+                g.put(r.cx, y, "%s %s" % (sym, c.label), col, bold=c.state == "bad")
+                y += 1
+                if c.state in ("bad", "warn") and c.detail:
+                    y = self.note(g, r, y, c.detail, WARN if c.state == "warn" else TEXT, r.cw - 2)
+            y += 1
+            g.put(r.cx, y, "Отметьте, что вы сделали (Space):", ACCENT2, bold=True)
+            for j, txt in enumerate(["Сделал резервную копию важных данных Windows",
+                                     "Ноутбук на зарядке (сжатие нельзя прерывать)"]):
+                cur = j == self.sel
+                g.put(r.cx, y + 1 + j, "%s[%s] %s" % ("▸ " if cur else "  ", "x" if self.checked[j] else " ", txt),
+                      ACCENT if cur else TEXT, bold=cur)
+        elif p == "sh_choice":
+            i = self.info
+            y = self.head(g, r, "Как освободим место?")
+            ok = not i.blocked and all(self.checked) and i.max_give >= core.MIN_ROOT
+            opts = [("Сжать автоматически (рекомендуется)" + ("" if ok else "  — недоступно"),
+                     "Пробный прогон → копия таблицы разделов → настоящее сжатие NTFS. Файлы не удаляются." if ok else
+                     ("Недоступно: исправьте красное в проверке." if i.blocked else "Недоступно: отметьте чек-лист (Esc)."),
+                     OK if ok else DIM),
+                    ("Сожму сам в Windows", "Покажу пошаговую инструкцию. Самый надёжный способ, если волнуетесь.", TEXT),
+                    ("Назад", "", TEXT)]
+            for j, (n, dsc, col) in enumerate(opts):
+                cur = j == self.sel
+                g.put(r.cx, y + j, ("▸ " if cur else "  ") + n, (ACCENT if cur else col), bold=cur)
+            self.note(g, r, y + 4, opts[self.sel][1], opts[self.sel][2] if self.sel == 0 else DIM)
+            if self.err:
+                g.put(r.cx, r.cy + r.ch - 1, self.err, ERR)
+        elif p == "sh_manual":
+            wp = self.win()
+            y = self.head(g, r, "Как сжать Windows самому (займёт 5 минут)")
+            steps = ["Загрузитесь в Windows. Резервная копия важного — обязательно.",
+                     "Отключите быстрый запуск: командная строка от администратора → powercfg /h off.",
+                     "Win+R → diskmgmt.msc → правый клик по диску C: → «Сжать том».",
+                     "Введите размер: %d GB (≥ %d) → «Сжать». Оставшееся место НЕ форматируйте." %
+                     (max(core.MIN_ROOT, self.give or 50 * core.GiB) // core.GiB, core.MIN_ROOT // core.GiB),
+                     "Выключите ПК через «Завершение работы» и снова загрузитесь с флешки Arch."]
+            for j, st in enumerate(steps):
+                y = self.note(g, r, y, "%d. %s" % (j + 1, st), TEXT)
+            draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1, ["Назад", "Выйти из установщика"], self.sel)
+        elif p == "sh_confirm":
+            wp, sp = self.win(), None
+            y = self.head(g, r, "Последнее предупреждение", ERR)
+            lines = ["Раздел Windows (%s) будет сжат на %d GB. Файлы не удаляются, но операция необратима, "
+                     "а отключение питания посреди сжатия может повредить Windows." % (wp.dev, self.give // core.GiB),
+                     "Копия таблицы разделов сохранится в новой системе (/root/aster-gpt-backup-*.bin).",
+                     "Дальше я сам создам раздел Arch в освободившемся месте — повторных вопросов о разметке не будет."]
+            for ln in lines:
+                y = self.note(g, r, y, "• " + ln, TEXT)
+            g.put(r.cx, y + 1, "Введите слово yes, чтобы сжать Windows и продолжить:", ERR, bold=True)
+            draw_field(g, r.cx, y + 3, 24, self.buf, False, True, t)
+            if self.err:
+                g.put(r.cx, y + 4, self.err, ERR)
         elif p == "boot":
             y = self.head(g, r, "Выберите загрузчик:")
             opts = [("GRUB", "Привычный загрузчик, сам находит Windows через os-prober. Рекомендуется для dualboot."),
@@ -703,6 +817,9 @@ class Disks(Screen):
                                     "Всё на диске будет стёрто: %s" % names)[:r.cw], ERR, bold=True)
             elif pl.mode == "wipe":
                 g.put(r.cx, y + 1, "Диск будет разбит заново.", WARN)
+            elif pl.shrink:
+                g.put(r.cx, y + 1, ("Сначала будет сжат Windows на %.0f GB, затем создан раздел Arch." %
+                                    (pl.shrink.give / core.GiB))[:r.cw], WARN, bold=True)
             if self.err:
                 g.put(r.cx, r.cy + r.ch - 3, self.err, ERR)
             draw_buttons(g, r.cx + r.cw // 2, r.cy + r.ch - 1, ["Изменить", "Продолжить"], self.sel)
@@ -728,7 +845,7 @@ class Disks(Screen):
             if self.kind == "wipe":
                 self.plan = core.plan_wipe(self.disk, self.boot)
             elif self.kind == "free":
-                self.plan = core.plan_free(self.disk, self.boot)
+                self.plan = core.plan_free(self.disk, self.boot, self.shrink)
             else:
                 self.plan = core.plan_manual(self.disk, self.boot, self.root, self.esp)
             self.goto("plan", 1)
@@ -778,14 +895,71 @@ class Disks(Screen):
                 self.kind = "free" if self.sel == 1 else "wipe"
                 self.goto("boot", 0 if self.kind == "free" else 1)
         elif p in ("nofree", "nodual"):
+            n = 3 if p == "nofree" else 2
+            if k in ("left", "right", "tab", "btab", "up", "down"):
+                self.sel = self.move(k, self.sel, n)
+            elif k == "enter":
+                if self.sel == 0:
+                    self.goto("mode")
+                elif n == 3 and self.sel == 1:
+                    self.orig = self.disk
+                    self.goto("sh_scan")
+                else:
+                    self.kind = "wipe"
+                    self.goto("boot", 1)
+        elif p == "sh_plan":
+            step = {"left": -5, "right": 5, "down": -1, "up": 1}.get(k)
+            if step:
+                self.give = self.give + step * core.GiB
+                self.give = max(core.MIN_ROOT, min(self.give, self.info.max_give))
+            elif k == "enter":
+                self.goto("sh_check")
+        elif p == "sh_check":
+            if k in ("up", "down", "tab"):
+                self.sel = 1 - self.sel
+            elif k == "space":
+                self.checked[self.sel] = not self.checked[self.sel]
+            elif k == "enter":
+                self.goto("sh_choice", 1 if self.info.blocked or not all(self.checked) else 0)
+        elif p == "sh_choice":
+            if k in ("up", "left", "btab"):
+                self.sel = (self.sel - 1) % 3
+            elif k in ("down", "right", "tab"):
+                self.sel = (self.sel + 1) % 3
+            elif k == "enter":
+                i = self.info
+                ok = not i.blocked and all(self.checked) and i.max_give >= core.MIN_ROOT
+                if self.sel == 0:
+                    if ok:
+                        self.goto("sh_confirm")
+                    else:
+                        self.err = "Автоматическое сжатие недоступно: исправьте проверку (Esc) или выберите ручной способ."
+                elif self.sel == 1:
+                    self.goto("sh_manual")
+                else:
+                    self.goto("sh_plan" if not i.blocked else "nofree")
+        elif p == "sh_manual":
             if toggle_key(k):
                 self.sel = 1 - self.sel
             elif k == "enter":
                 if self.sel == 0:
-                    self.goto("mode")
+                    self.goto("sh_choice")
                 else:
-                    self.kind = "wipe"
-                    self.goto("boot", 1)
+                    app.quit("Сожмите раздел Windows (инструкция выше) и запустите установщик снова.")
+        elif p == "sh_confirm":
+            if k == "backspace":
+                self.buf = self.buf[:-1]
+            elif len(k) == 1 and k.isprintable() and len(self.buf) < 12:
+                self.buf += k
+                self.err = ""
+            elif k == "enter":
+                if self.buf.strip().lower() == "yes":
+                    wp = self.win()
+                    self.disk, self.shrink = core.project_shrink(self.orig, wp, self.give)
+                    self.kind = "free"
+                    self.goto("boot", 0)
+                else:
+                    self.err = "Нужно ввести: yes"
         elif p == "boot":
             if toggle_key(k):
                 self.sel = 1 - self.sel
@@ -821,7 +995,12 @@ class Disks(Screen):
             if toggle_key(k):
                 self.sel = 1 - self.sel
             elif k == "enter":
-                self.goto("mode" if self.sel == 0 else "c1")
+                if self.sel == 0:
+                    self.goto("mode")
+                elif self.shrink is not None:          # всё уже подтверждено на экране сжатия
+                    self.finish(app)
+                else:
+                    self.goto("c1")
         elif p in ("c1", "c2"):
             if toggle_key(k):
                 self.sel = 1 - self.sel
@@ -835,13 +1014,17 @@ class Disks(Screen):
                 self.err = ""
             elif k == "enter":
                 if self.buf.strip().lower() == "yes":
-                    app.data["plan"] = self.plan
-                    app.data["disk"] = self.plan.describe()
-                    app.data["boot"] = "GRUB" if self.plan.boot == "grub" else "systemd-boot"
-                    app.data["dual"] = self.plan.windows
-                    app.next()
+                    self.finish(app)
                 else:
                     self.err = "Нужно ввести: yes"
+
+    def finish(self, app):
+        app.data["plan"] = self.plan
+        app.data["disk"] = self.plan.describe()
+        app.data["boot"] = "GRUB" if self.plan.boot == "grub" else "systemd-boot"
+        app.data["dual"] = self.plan.windows
+        app.data["shrunk"] = self.plan.shrink is not None
+        app.next()
 
     def after_external(self, app):
         try:
@@ -1282,6 +1465,9 @@ class Finish(Screen):
             g.put(r.cx, y, l)
             y += 1
         y += 1
+        if d.get("shrunk") and not app.sys.system:
+            g.put(r.cx, y, "• Windows при первой загрузке может запустить проверку диска — это нормально.", WARN)
+            y += 1
         if d.get("dual") and not app.sys.system:
             g.put(r.cx, y, "• В меню загрузки появятся Arch Linux и Windows.", OK)
             y += 1
@@ -1317,7 +1503,8 @@ class App:
     def __init__(self, opts, mode="demo"):
         self.opts = opts
         self.data, self.secrets = {}, {}
-        self.sys = Sys(mode, getattr(opts, "windows", True), getattr(opts, "system", False))
+        self.sys = Sys(mode, getattr(opts, "windows", True), getattr(opts, "system", False),
+                       getattr(opts, "free", True))
         self.screens = [Welcome(), Users(), Disks(), Compositor(), ShellPick(), Software(), AurHelper(),
                         Summary(), Install(), PostInstall(), Finish()]
         self.idx, self.done, self.msg, self.t = 0, False, "", 0.0
@@ -1527,6 +1714,7 @@ def main():
     ap = argparse.ArgumentParser(description="Aster installer — установщик Arch Linux")
     ap.add_argument("--demo", action="store_true", help="показать интерфейс, ничего не читая и не меняя")
     ap.add_argument("--dry-run", action="store_true", help="настоящие диски, но команды только в лог")
+    ap.add_argument("--no-free", action="store_true", help="demo: диск без свободного места (проверить сжатие Windows)")
     ap.add_argument("--system", action="store_true", help="режим «из системы»: поставить композитор/шелл/софт без разметки дисков")
     ap.add_argument("--no-intro", action="store_true", help="пропустить интро-анимацию")
     ap.add_argument("--no-windows", dest="windows", action="store_false", help="демо-диск без Windows")
@@ -1537,6 +1725,7 @@ def main():
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         sys.exit("Нужен интерактивный терминал.")
     on_iso = core.is_live_iso()
+    opts.free = not opts.no_free
     opts.system = (opts.system or not on_iso) and not opts.demo
     if opts.demo:
         mode = "demo"

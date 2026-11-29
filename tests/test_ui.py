@@ -122,6 +122,71 @@ class Flow(unittest.TestCase):
         finally:
             core.s_preflight = orig
 
+    def test_shrink_windows_flow(self):
+        """Нет свободного места: схема → чек-лист → автосжатие → подтверждение yes → план без лишних вопросов."""
+        app = ai.App(types.SimpleNamespace(windows=True, free=False), "demo")
+        self.t0 = time.perf_counter()
+        self.app, self.cols, self.rows = app, 100, 40
+        self.wait_for("Добро пожаловать")
+        self.key("enter")
+        self.typ("secret12"); self.key("enter"); self.typ("secret12"); self.key("enter")
+        self.typ("alice"); self.key("enter")
+        self.typ("pass1234"); self.key("enter"); self.typ("pass1234"); self.key("enter")
+        self.key("enter")
+        self.wait_for("режим разметки")
+        self.key("enter")
+        self.wait_for("нельзя")
+        self.key("right", "enter")                # «Освободить место»
+        self.wait_for("Сколько места отдать")
+        before = self.frame()
+        self.key("right", "right")                # +10 GB
+        self.assertNotEqual(before, self.frame())
+        self.key("enter")
+        self.wait_for("Проверка перед сжатием")
+        self.assertIn("✓", self.frame())
+        self.key("enter")                         # ничего не отмечено → авто недоступно
+        self.wait_for("Как освободим место")
+        self.assertIn("— недоступно", self.frame())
+        self.key("up", "enter")                   # попытка выбрать недоступное
+        self.assertIn("Автоматическое сжатие недоступно", self.frame())
+        self.key("esc", "space", "down", "space", "enter")   # назад к чек-листу, отметить оба пункта
+        self.wait_for("Как освободим место")
+        self.assertIn("Пробный прогон", self.frame())
+        self.key("enter")
+        self.wait_for("Последнее предупреждение")
+        self.typ("yes"); self.key("enter")
+        self.wait_for("Выберите загрузчик")
+        self.key("enter")
+        self.wait_for("Вот что получится")
+        self.assertIn("Сначала будет сжат Windows", self.frame())
+        self.key("enter")                         # без c1..c3
+        self.wait_for("рабочий стол")
+        self.assertIsNotNone(app.data["plan"].shrink)
+        self.assertTrue(app.data["shrunk"])
+
+    def test_shrink_manual_instructions(self):
+        app = ai.App(types.SimpleNamespace(windows=True, free=False), "demo")
+        self.t0 = time.perf_counter()
+        self.app, self.cols, self.rows = app, 100, 40
+        self.wait_for("Добро пожаловать")
+        self.key("enter")
+        self.typ("secret12"); self.key("enter"); self.typ("secret12"); self.key("enter")
+        self.typ("alice"); self.key("enter")
+        self.typ("pass1234"); self.key("enter"); self.typ("pass1234"); self.key("enter")
+        self.key("enter")
+        self.wait_for("режим разметки")
+        self.key("enter")
+        self.wait_for("нельзя")
+        self.key("right", "enter")
+        self.wait_for("Сколько места отдать")
+        self.key("enter")
+        self.wait_for("Проверка перед сжатием")
+        self.key("enter")
+        self.wait_for("Как освободим место")
+        self.key("enter")                         # по умолчанию выделено «Сожму сам в Windows»
+        self.wait_for("powercfg")
+        self.assertIn("diskmgmt.msc", self.frame())
+
     def test_system_mode_flow(self):
         """Режим «из системы» (dry): нет этапов диска/пользователей, ставится Aster Shell, диск не трогается."""
         log = "/tmp/aster-test-ui.log"
